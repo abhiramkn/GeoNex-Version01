@@ -1,0 +1,74 @@
+[
+  {
+    "location_id": "LOC-001",
+    "name": "India Gate, New Delhi",
+    "latitude": 28.6129,
+    "longitude": 77.2295,
+    "category": "Landmark",
+    "notes": "Reference hub in northern India"
+  },
+  {
+    "location_id": "LOC-002",
+    "name": "Gateway of India, Mumbai",
+    "latitude": 18.9220,
+    "longitude": 72.8347,
+    "category": "Landmark",
+    "notes": "Western coastal monument"
+  },
+  {
+    "location_id": "LOC-003",
+    "name": "Taj Mahal, Agra",
+    "latitude": 27.1751,
+    "longitude": 78.0421,
+    "category": "Landmark",
+    "notes": "Valid heritage site"
+  },
+  {
+    "location_id": "LOC-004",
+    "name": "Big Ben, London",
+    "latitude": 51.5007,
+    "longitude": -0.1246,
+    "category": "Global Hub",
+    "notes": "Europe reference point"
+  },
+  {
+    "location_id": "LOC-005",
+    "name": "Times Square, New York",
+    "latitude": 40.7580,
+    "longitude": -73.9855,
+    "category": "Global Hub",
+    "notes": "North America reference point"
+  },
+  {
+    "location_id": "BAD-101",
+    "name": "Latitude Overflow",
+    "latitude": 112.5,
+    "longitude": 77.2,
+    "category": "Test Error",
+    "notes": "Exceeds +90 bound"
+  },
+  {
+    "location_id": "BAD-102",
+    "name": "Longitude Underflow",
+    "latitude": 18.9,
+    "longitude": -192.4,
+    "category": "Test Error",
+    "notes": "Below -180 bound"
+  },
+  {
+    "location_id": "BAD-103",
+    "name": "Non-Numeric Entry",
+    "latitude": "NaN",
+    "longitude": "77.2E",
+    "category": "Test Error",
+    "notes": "Malformed coordinate strings"
+  },
+  {
+    "location_id": "BAD-104",
+    "name": "Missing Coordinates",
+    "latitude": null,
+    "longitude": "",
+    "category": "Test Error",
+    "notes": "Blank/null values"
+  }
+]

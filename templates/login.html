@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In — GEONEX</title>
+  <link rel="icon" href="/logo.jpg" type="image/jpeg" />
+  <script>
+    (function(){
+      var t = localStorage.getItem("geonex_theme") || "dark";
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      color: #f8fafc;
+      position: relative;
+      overflow-x: hidden;
+      background-color: #05070a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 80px 20px 30px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Clean top-left brand pill */
+    .top-left-brand {
+      position: fixed;
+      top: 20px;
+      left: 24px;
+      z-index: 30;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 14px 6px 7px;
+      border-radius: 999px;
+      background: rgba(9, 13, 20, 0.56);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      text-decoration: none;
+      color: #f8fafc;
+    }
+    .logo-wrap {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      overflow: hidden;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: #040609;
+    }
+    .logo-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scale(1.06);
+      display: block;
+    }
+    .brand-name-group { display: flex; flex-direction: column; line-height: 1.1; }
+    .brand-name { font-size: 13.5px; font-weight: 700; letter-spacing: 0.14em; color: #f8fafc; }
+    .brand-sub { font-size: 10px; color: #94a3b8; margin-top: 1px; }
+
+    /* Subtle smoked-glass sign-in card */
+    .glass-card {
+      position: relative;
+      z-index: 10;
+      width: 100%;
+      max-width: 400px;
+      padding: 32px 28px 26px;
+      border-radius: 16px;
+      background: rgba(10, 14, 21, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(22px) saturate(125%);
+      -webkit-backdrop-filter: blur(22px) saturate(125%);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      animation: fadeLift 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    @keyframes fadeLift {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .form-heading {
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: #f8fafc;
+    }
+    .form-sub { font-size: 13.5px; color: #94a3b8; margin-top: 4px; }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      padding: 3px;
+      border-radius: 9px;
+      margin: 22px 0 18px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      padding: 8px 10px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #94a3b8;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .tab-btn.active {
+      background: rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+    }
+
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    .field label { font-size: 12px; font-weight: 500; color: #cbd5e1; }
+    .input-wrap { position: relative; display: flex; align-items: center; }
+    .input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 8px;
+      font-size: 13.5px;
+      color: #f8fafc;
+      background: rgba(5, 8, 13, 0.56);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+    }
+    .input::placeholder { color: rgba(148, 163, 184, 0.58); }
+    .input:focus {
+      outline: none;
+      border-color: #93c5fd;
+      background: rgba(8, 12, 20, 0.78);
+      box-shadow: 0 0 0 3px rgba(147, 197, 253, 0.14);
+    }
+    .pw-toggle {
+      position: absolute;
+      right: 10px;
+      border: none;
+      background: transparent;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: #94a3b8;
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+    .pw-toggle:hover { color: #f8fafc; }
+
+    .submit-btn {
+      width: 100%;
+      padding: 11px;
+      border: none;
+      border-radius: 8px;
+      background: #f8fafc;
+      color: #090d14;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 6px;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+    .submit-btn:hover:not(:disabled) { background: #e2e8f0; }
+    .submit-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .alert-box { padding: 10px 12px; border-radius: 8px; font-size: 12.5px; margin-bottom: 13px; display: none; }
+    .alert-box.error {
+      display: block;
+      background: rgba(248, 113, 113, 0.14);
+      color: #fecaca;
+      border: 1px solid rgba(248, 113, 113, 0.34);
+    }
+    .alert-box.success {
+      display: block;
+      background: rgba(74, 222, 128, 0.14);
+      color: #bbf7d0;
+      border: 1px solid rgba(74, 222, 128, 0.34);
+    }
+
+    .demo-box {
+      margin-top: 20px;
+      padding: 11px 13px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .demo-box strong { color: #e2e8f0; font-weight: 600; }
+    .demo-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 5px; flex-wrap: wrap; }
+    .mono { font-family: "JetBrains Mono", monospace; font-size: 11.5px; color: #e2e8f0; }
+    .fill-demo-btn {
+      border: 1px solid rgba(229, 184, 122, 0.42);
+      background: rgba(229, 184, 122, 0.12);
+      color: #f3d5a5;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .fill-demo-btn:hover { background: rgba(229, 184, 122, 0.22); }
+
+    @media (max-width: 520px) {
+      .top-left-brand { top: 12px; left: 12px; }
+      .top-right-theme { top: 14px; right: 12px; }
+      .glass-card { padding: 26px 20px 22px; }
+    }
+    .top-right-theme {
+      position: fixed;
+      top: 22px;
+      right: 24px;
+      z-index: 30;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: rgba(9, 13, 20, 0.56);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #f8fafc;
+      font-size: 12px;
+      font-weight: 500;
+      backdrop-filter: blur(16px);
+      cursor: pointer;
+    }
+    .top-right-theme:hover { background: rgba(255, 255, 255, 0.12); }
+
+    /* Bright / Light Theme for Login */
+    html[data-theme="light"] body { background-color: #e8f0f8; color: #0f172a; }
+    html[data-theme="light"] .top-left-brand,
+    html[data-theme="light"] .top-right-theme {
+      background: rgba(255, 255, 255, 0.78);
+      border-color: rgba(15, 23, 42, 0.14);
+      color: #0f172a;
+    }
+    html[data-theme="light"] .brand-name { color: #0f172a; }
+    html[data-theme="light"] .brand-sub { color: #475569; }
+    html[data-theme="light"] .glass-card {
+      background: rgba(255, 255, 255, 0.80);
+      border-color: rgba(15, 23, 42, 0.12);
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.14);
+    }
+    html[data-theme="light"] .form-heading { color: #0f172a; }
+    html[data-theme="light"] .form-sub { color: #475569; }
+    html[data-theme="light"] .tabs { background: rgba(15, 23, 42, 0.05); border-color: rgba(15, 23, 42, 0.10); }
+    html[data-theme="light"] .tab-btn { color: #475569; }
+    html[data-theme="light"] .tab-btn.active { background: #ffffff; color: #0f172a; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.10); }
+    html[data-theme="light"] .field label { color: #334155; }
+    html[data-theme="light"] .input {
+      background: rgba(255, 255, 255, 0.92);
+      color: #0f172a;
+      border-color: rgba(15, 23, 42, 0.18);
+    }
+    html[data-theme="light"] .pw-toggle { color: #475569; }
+    html[data-theme="light"] .submit-btn { background: #0f172a; color: #ffffff; }
+    html[data-theme="light"] .submit-btn:hover:not(:disabled) { background: #1e293b; }
+    html[data-theme="light"] .demo-box { background: rgba(15, 23, 42, 0.04); border-color: rgba(15, 23, 42, 0.10); color: #475569; }
+    html[data-theme="light"] .demo-box strong,
+    html[data-theme="light"] .mono { color: #0f172a; }
+    html[data-theme="light"] .fill-demo-btn { background: rgba(217, 119, 6, 0.12); border-color: rgba(217, 119, 6, 0.36); color: #92400e; }
+  </style>
+</head>
+<body class="earth-moving">
+  {% include "_space_fx.html" %}
+
+  <a href="/login" class="top-left-brand">
+    <div class="logo-wrap">
+      <img src="/logo.jpg" alt="GEONEX Logo" />
+    </div>
+    <div class="brand-name-group">
+      <span class="brand-name">GEONEX</span>
+      <span class="brand-sub">Location Intelligence</span>
+    </div>
+  </a>
+
+  <button type="button" class="top-right-theme" data-theme-toggle aria-label="Toggle dark or bright theme">
+    <span class="theme-icon">☀️</span>
+    <span class="theme-label">Light</span>
+  </button>
+
+  <main class="glass-card">
+    <h1 class="form-heading" id="formHeading">Welcome back</h1>
+    <p class="form-sub" id="formSub">Sign in to access your GEONEX workspace</p>
+
+    <div class="tabs">
+      <button class="tab-btn active" id="tabLogin" type="button">Sign In</button>
+      <button class="tab-btn" id="tabRegister" type="button">Create Account</button>
+    </div>
+
+    <div class="alert-box" id="authAlert"></div>
+
+    <!-- Sign In Form -->
+    <form id="loginForm">
+      <div class="field">
+        <label for="loginEmail">Email Address</label>
+        <input class="input" id="loginEmail" type="email" placeholder="you@company.com" required autocomplete="email" />
+      </div>
+      <div class="field">
+        <label for="loginPassword">Password</label>
+        <div class="input-wrap">
+          <input class="input" id="loginPassword" type="password" placeholder="Enter your password" required autocomplete="current-password" style="padding-right: 58px;" />
+          <button type="button" class="pw-toggle" data-target="loginPassword">Show</button>
+        </div>
+      </div>
+      <button type="submit" class="submit-btn" id="loginSubmitBtn">Sign In to GEONEX</button>
+    </form>
+
+    <!-- Register Form -->
+    <form id="registerForm" style="display: none;">
+      <div class="field">
+        <label for="regName">Full Name</label>
+        <input class="input" id="regName" type="text" placeholder="e.g. Anushka Sharma" required autocomplete="name" />
+      </div>
+      <div class="field">
+        <label for="regEmail">Email Address</label>
+        <input class="input" id="regEmail" type="email" placeholder="you@company.com" required autocomplete="email" />
+      </div>
+      <div class="field">
+        <label for="regPassword">Password (min 6 characters)</label>
+        <div class="input-wrap">
+          <input class="input" id="regPassword" type="password" placeholder="Create a strong password" required minlength="6" autocomplete="new-password" style="padding-right: 58px;" />
+          <button type="button" class="pw-toggle" data-target="regPassword">Show</button>
+        </div>
+      </div>
+      <button type="submit" class="submit-btn" id="regSubmitBtn">Create Account</button>
+    </form>
+
+    <div class="demo-box">
+      <strong>Demo Credentials</strong>
+      <div class="demo-row">
+        <span class="mono">{{ demo_email }} / {{ demo_password }}</span>
+        <button type="button" class="fill-demo-btn" id="fillDemoBtn">Auto-fill</button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const tabLogin = document.getElementById("tabLogin");
+    const tabRegister = document.getElementById("tabRegister");
+    const loginForm = document.getElementById("loginForm");
+    const registerForm = document.getElementById("registerForm");
+    const authAlert = document.getElementById("authAlert");
+    const formHeading = document.getElementById("formHeading");
+    const formSub = document.getElementById("formSub");
+
+    function setAlert(msg, kind = "error") {
+      authAlert.textContent = msg;
+      authAlert.className = "alert-box " + kind;
+    }
+    function clearAlert() {
+      authAlert.className = "alert-box";
+      authAlert.textContent = "";
+    }
+
+    function switchMode(mode) {
+      clearAlert();
+      const isLogin = mode === "login";
+      tabLogin.classList.toggle("active", isLogin);
+      tabRegister.classList.toggle("active", !isLogin);
+      loginForm.style.display = isLogin ? "block" : "none";
+      registerForm.style.display = isLogin ? "none" : "block";
+      formHeading.textContent = isLogin ? "Welcome back" : "Create your account";
+      formSub.textContent = isLogin
+        ? "Sign in to access your GEONEX workspace"
+        : "Register to validate locations and view maps";
+    }
+
+    tabLogin.addEventListener("click", () => switchMode("login"));
+    tabRegister.addEventListener("click", () => switchMode("register"));
+
+    document.querySelectorAll(".pw-toggle").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const input = document.getElementById(btn.dataset.target);
+        const hidden = input.type === "password";
+        input.type = hidden ? "text" : "password";
+        btn.textContent = hidden ? "Hide" : "Show";
+      });
+    });
+
+    document.getElementById("fillDemoBtn").addEventListener("click", () => {
+      switchMode("login");
+      document.getElementById("loginEmail").value = "{{ demo_email }}";
+      document.getElementById("loginPassword").value = "{{ demo_password }}";
+      clearAlert();
+    });
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearAlert();
+      const btn = document.getElementById("loginSubmitBtn");
+      btn.disabled = true;
+      btn.textContent = "Signing in...";
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: document.getElementById("loginEmail").value.trim(),
+            password: document.getElementById("loginPassword").value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setAlert(data.message || "Invalid credentials.");
+          return;
+        }
+        setAlert("Signed in! Launching workspace...", "success");
+        window.location.href = "/?intro=1";
+      } catch {
+        setAlert("Could not reach the server. Please try again.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Sign In to GEONEX";
+      }
+    });
+
+    registerForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearAlert();
+      const btn = document.getElementById("regSubmitBtn");
+      btn.disabled = true;
+      btn.textContent = "Creating account...";
+      try {
+        const res = await fetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: document.getElementById("regName").value.trim(),
+            email: document.getElementById("regEmail").value.trim(),
+            password: document.getElementById("regPassword").value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setAlert(data.message || "Could not create account.");
+          return;
+        }
+        setAlert("Account created! Launching workspace...", "success");
+        window.location.href = "/?intro=1";
+      } catch {
+        setAlert("Could not reach the server. Please try again.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Create Account";
+      }
+    });
+  </script>
+</body>
+</html>

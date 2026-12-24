@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% block title %}AWS &amp; Setup Guide{% endblock %}
+{% block page_title %}AWS Integration &amp; Deployment Guide{% endblock %}
+
+{% block content %}
+<!-- Service Status Row -->
+<div class="grid grid-4">
+  <div class="stat-card accent">
+    <div class="stat-label">Storage Mode</div>
+    <div class="stat-value" id="awsMode" style="font-size: 22px;">—</div>
+    <div class="stat-meta" id="awsRegion">Region: —</div>
+  </div>
+  <div class="stat-card valid">
+    <div class="stat-label">Amazon DynamoDB</div>
+    <div class="stat-value" id="awsBoto" style="font-size: 22px;">—</div>
+    <div class="stat-meta">4 dedicated GEONEX tables</div>
+  </div>
+  <div class="stat-card warn">
+    <div class="stat-label">Amazon SNS</div>
+    <div class="stat-value" id="awsSns" style="font-size: 22px;">—</div>
+    <div class="stat-meta" id="awsSnsArn">Alert notifications</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Optional S3 Backup</div>
+    <div class="stat-value" id="awsS3" style="font-size: 22px;">—</div>
+    <div class="stat-meta">Snapshot archival</div>
+  </div>
+</div>
+
+<!-- Live AWS Diagnostic Actions -->
+<div class="card mt-3">
+  <div class="card-header">
+    <div>
+      <div class="card-title">Live Boto3 Connection Diagnostics</div>
+      <div class="card-subtitle">Test DynamoDB tables, publish a sample SNS notification, or push a JSON snapshot to S3</div>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="flex-row">
+      <button class="btn btn-primary" id="testDynamoBtn">Test DynamoDB Tables</button>
+      <button class="btn btn-accent" id="testSnsBtn">Send Test SNS Alert</button>
+      <button class="btn btn-outline" id="backupS3Btn">Backup Snapshot to S3</button>
+    </div>
+    <div id="diagResult" class="mt-2" style="display: none;"></div>
+  </div>
+</div>
+
+<!-- DynamoDB Schema Table -->
+<div class="card mt-3">
+  <div class="card-header">
+    <div>
+      <div class="card-title">DynamoDB Database Design (Manual Console Creation)</div>
+      <div class="card-subtitle">Create these 4 tables in AWS Console → DynamoDB → Create table (Capacity: On-demand)</div>
+    </div>
+    <span class="badge badge-info">Region: <span id="schemaRegion">ap-south-1</span></span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Table Name</th>
+          <th>Partition Key (PK)</th>
+          <th>Sort Key</th>
+          <th>Capacity Mode</th>
+          <th>Purpose</th>
+        </tr>
+      </thead>
+      <tbody id="schemaBody">
+        <tr><td colspan="5" class="empty-state">Loading schema...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- IAM Policy JSON + EC2 Commands -->
+<div class="grid grid-2 mt-3">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Least-Privilege AWS IAM Policy</div>
+        <div class="card-subtitle">Attach to an EC2 IAM Role or deployment user (never hardcode keys)</div>
+      </div>
+      <button class="btn btn-outline btn-sm" id="copyIamBtn">Copy JSON</button>
+    </div>
+    <div class="card-body">
+      <div class="code-block" id="iamPolicyBlock">Loading IAM policy...</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Amazon EC2 Deployment Quickstart</div>
+        <div class="card-subtitle">Run CC0506 Flask backend behind Gunicorn on port 5000</div>
+      </div>
+      <button class="btn btn-outline btn-sm" id="copyEc2Btn">Copy Commands</button>
+    </div>
+    <div class="card-body">
+      <div class="code-block" id="ec2Block"># 1. Update packages &amp; install Python tools
+sudo yum update -y
+sudo yum install -y python3 python3-pip git
+
+# 2. Clone project &amp; install dependencies
+pip3 install -r requirements.txt
+
+# 3. Configure environment (uses EC2 IAM Role automatically)
+export USE_AWS=true
+export AWS_REGION=ap-south-1
+export DYNAMODB_LOCATIONS_TABLE=CC0506_Locations
+export DYNAMODB_DISTANCES_TABLE=CC0506_Distances
+export DYNAMODB_RUNS_TABLE=CC0506_ValidationRuns
+export DYNAMODB_USERS_TABLE=CC0506_Users
+export SNS_TOPIC_ARN=arn:aws:sns:ap-south-1:&lt;ACCOUNT_ID&gt;:CC0506-Alerts
+
+# 4. Run with Gunicorn (open TCP 5000 in Security Group)
+gunicorn -w 2 -b 0.0.0.0:5000 app:app
+
+# 5. Verify health endpoint
+curl http://localhost:5000/api/health</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let iamPolicyText = "";
+
+  async function loadAwsInfo() {
+    try {
+      const { data } = await fetchJson("/api/aws/config-info");
+      document.getElementById("awsMode").textContent = data.storage_mode === "dynamodb" ? "AWS Live" : "Local Demo";
+      document.getElementById("awsRegion").textContent = `Region: ${data.region}`;
+      document.getElementById("schemaRegion").textContent = data.region;
+      document.getElementById("awsBoto").textContent = data.boto3_available ? "Boto3 Ready" : "Not Installed";
+      document.getElementById("awsSns").textContent = data.sns_topic_arn_set ? "Configured" : "Simulated";
+      document.getElementById("awsSnsArn").textContent = data.sns_topic_arn_preview;
+      document.getElementById("awsS3").textContent = data.s3_bucket_set ? "Configured" : "Optional";
+
+      document.getElementById("schemaBody").innerHTML = (data.tables || []).map(t => `
+        <tr>
+          <td class="mono" style="font-weight: 700; color: var(--primary);">${escapeHtml(t.name)}</td>
+          <td class="mono">${escapeHtml(t.partition_key)}</td>
+          <td>${escapeHtml(t.sort_key)}</td>
+          <td><span class="badge badge-neutral">${escapeHtml(t.capacity)}</span></td>
+          <td style="font-size: 12.5px;">${escapeHtml(t.purpose)}</td>
+        </tr>
+      `).join("");
+
+      iamPolicyText = JSON.stringify(data.iam_policy, null, 2);
+      document.getElementById("iamPolicyBlock").textContent = iamPolicyText;
+    } catch (err) {
+      showToast("Failed to load AWS config: " + err.message, "error");
+    }
+  }
+
+  function showDiag(kind, html) {
+    const el = document.getElementById("diagResult");
+    el.style.display = "block";
+    el.className = `alert mt-2 alert-${kind}`;
+    el.innerHTML = `<div>${html}</div>`;
+  }
+
+  document.getElementById("testDynamoBtn").addEventListener("click", async () => {
+    try {
+      const { data } = await fetchJson("/api/aws/test-dynamodb", { method: "POST" });
+      const rows = Object.values(data.tables || {}).map(t =>
+        `<li><span class="mono"><b>${escapeHtml(t.table_name)}</b></span>: ${escapeHtml(t.status)}${t.error ? " — " + escapeHtml(t.error) : ` (${t.item_count} items)`}</li>`
+      ).join("");
+      showDiag(data.ok ? "valid" : "warn", `<strong>${escapeHtml(data.message)}</strong>${rows ? `<ul style="margin:6px 0 0 18px;font-size:12px;">${rows}</ul>` : ""}`);
+    } catch (err) {
+      showDiag("invalid", escapeHtml(err.message));
+    }
+  });
+
+  document.getElementById("testSnsBtn").addEventListener("click", async () => {
+    try {
+      const { data } = await fetchJson("/api/aws/test-sns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subject: "[CC0506] Test Alert", message: "Triggered from AWS Integration & Setup Guide page." }),
+      });
+      const a = data.alert;
+      showDiag(a.delivered ? "valid" : "info", `<strong>${escapeHtml(a.alert_id)} (${escapeHtml(a.mode)}):</strong> ${escapeHtml(a.note || a.message)}`);
+      showToast("SNS test executed (" + a.mode + ").");
+    } catch (err) {
+      showDiag("invalid", escapeHtml(err.message));
+    }
+  });
+
+  document.getElementById("backupS3Btn").addEventListener("click", async () => {
+    try {
+      const { data } = await fetchJson("/api/aws/backup-s3", { method: "POST" });
+      showDiag(data.ok ? "valid" : "info", `<strong>S3 Backup (${escapeHtml(data.mode)}):</strong> ${escapeHtml(data.message)}`);
+    } catch (err) {
+      showDiag("invalid", escapeHtml(err.message));
+    }
+  });
+
+  document.getElementById("copyIamBtn").addEventListener("click", async () => {
+    await navigator.clipboard.writeText(iamPolicyText);
+    showToast("Copied IAM policy JSON.");
+  });
+
+  document.getElementById("copyEc2Btn").addEventListener("click", async () => {
+    await navigator.clipboard.writeText(document.getElementById("ec2Block").textContent);
+    showToast("Copied EC2 deployment commands.");
+  });
+
+  loadAwsInfo();
+</script>
+{% endblock %}

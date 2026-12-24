@@ -1,0 +1,386 @@
+{% extends "base.html" %}
+{% block title %}Validation Studio{% endblock %}
+{% block page_title %}Location Input &amp; Validation Studio{% endblock %}
+
+{% block content %}
+<div class="grid grid-2">
+  <!-- Single Location Form -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Add Location</div>
+        <div class="card-subtitle">Validate latitude (-90 to 90) and longitude (-180 to 180)</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <form id="singleForm" class="form-grid">
+        <div class="field">
+          <label for="locId">Location ID *</label>
+          <input class="input mono" id="locId" placeholder="e.g. LOC-020" required />
+        </div>
+        <div class="field">
+          <label for="locCategory">Category</label>
+          <select class="select" id="locCategory">
+            <option>Landmark</option>
+            <option>Transit</option>
+            <option>Civic</option>
+            <option>Coastal</option>
+            <option>Sensor</option>
+            <option>Global Hub</option>
+            <option>General</option>
+          </select>
+        </div>
+        <div class="field full">
+          <label for="locName">Location Name *</label>
+          <input class="input" id="locName" placeholder="e.g. Taj Mahal, Agra" required />
+        </div>
+        <div class="field">
+          <label for="locLat">Latitude (-90 to 90) *</label>
+          <input class="input mono" id="locLat" placeholder="e.g. 27.1751 (try 125 to test error)" required />
+        </div>
+        <div class="field">
+          <label for="locLng">Longitude (-180 to 180) *</label>
+          <input class="input mono" id="locLng" placeholder="e.g. 78.0421 (try -210 to test error)" required />
+        </div>
+        <div class="field full">
+          <label for="locNotes">Notes (Optional)</label>
+          <input class="input" id="locNotes" placeholder="Optional metadata or sensor note" />
+        </div>
+        <div class="field full flex-row" style="margin-top: 4px;">
+          <button type="submit" class="btn btn-primary">Validate &amp; Save</button>
+          <button type="button" class="btn btn-outline btn-sm" id="fillValidExample">Fill Valid Example</button>
+          <button type="button" class="btn btn-danger btn-sm" id="fillInvalidExample">Test Malformed Example</button>
+        </div>
+      </form>
+      <div id="singleResult" class="mt-2" style="display: none;"></div>
+    </div>
+  </div>
+
+  <!-- File Upload & Batch Paste -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Batch Import (CSV / JSON)</div>
+        <div class="card-subtitle">Automatically flags invalid entries &amp; sends SNS alerts</div>
+      </div>
+      <div class="tabs">
+        <button class="tab-btn active" data-import-tab="file">Upload File</button>
+        <button class="tab-btn" data-import-tab="paste">Paste CSV / JSON</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div id="importFilePanel">
+        <div style="border: 1.5px dashed var(--border-strong); border-radius: 10px; padding: 28px 18px; text-align: center; background: rgba(255, 255, 255, 0.03);">
+          <p style="font-weight: 600; color: var(--text);">Upload a <span class="mono" style="color: var(--primary);">.csv</span> or <span class="mono" style="color: var(--accent);">.json</span> dataset</p>
+          <p style="font-size: 12.5px; color: var(--text-muted); margin-top: 4px;">Required columns: <span class="mono">location_id, name, latitude, longitude</span></p>
+          <input type="file" id="batchFileInput" accept=".csv,.json" style="margin-top: 14px; color: #cbd5e1;" />
+          <div class="mt-2">
+            <button class="btn btn-accent" id="uploadFileBtn">Upload &amp; Run Validation</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="importPastePanel" style="display: none;">
+        <textarea class="textarea" id="pasteInput" rows="7" placeholder="location_id,name,latitude,longitude,category
+LOC-101,Jaipur Hawa Mahal,26.9239,75.8267,Landmark
+BAD-102,Bad Latitude Row,99.50,75.82,Test
+BAD-103,String Coords,abc,xyz,Test"></textarea>
+        <div class="flex-row mt-2">
+          <button class="btn btn-accent" id="validatePasteBtn">Validate Pasted Data</button>
+          <button class="btn btn-outline btn-sm" id="loadSamplePasteBtn">Insert Mixed Test Rows</button>
+        </div>
+      </div>
+
+      <div id="batchSummary" class="mt-2" style="display: none;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Results Table -->
+<div class="card mt-3">
+  <div class="card-header">
+    <div>
+      <div class="card-title">Validation Results &amp; Flagged Records</div>
+      <div class="card-subtitle">Clean records are ready for Haversine calculation &amp; map plotting; invalid entries are isolated</div>
+    </div>
+    <div class="flex-row">
+      <div class="tabs" id="filterTabs">
+        <button class="tab-btn active" data-filter="all">All (<span id="cntAll">0</span>)</button>
+        <button class="tab-btn" data-filter="valid">Valid (<span id="cntValid">0</span>)</button>
+        <button class="tab-btn" data-filter="invalid">Flagged (<span id="cntInvalid">0</span>)</button>
+      </div>
+      <a href="/api/export/csv?type=locations" class="btn btn-outline btn-sm">Export Clean CSV</a>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Status</th>
+          <th>ID</th>
+          <th>Name &amp; Category</th>
+          <th>Latitude</th>
+          <th>Longitude</th>
+          <th>Validation Notes</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="validationTableBody">
+        <tr><td colspan="7" class="empty-state">Loading records...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let validLocations = [];
+  let flaggedLocations = [];
+  let activeFilter = "all";
+
+  // Import tabs
+  document.querySelectorAll("[data-import-tab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-import-tab]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      const mode = btn.dataset.importTab;
+      document.getElementById("importFilePanel").style.display = mode === "file" ? "block" : "none";
+      document.getElementById("importPastePanel").style.display = mode === "paste" ? "block" : "none";
+    });
+  });
+
+  // Filter tabs
+  document.querySelectorAll("#filterTabs .tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#filterTabs .tab-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeFilter = btn.dataset.filter;
+      renderValidationTable();
+    });
+  });
+
+  document.getElementById("fillValidExample").addEventListener("click", () => {
+    document.getElementById("locId").value = "LOC-" + Math.floor(200 + Math.random() * 700);
+    document.getElementById("locName").value = "Taj Mahal, Agra";
+    document.getElementById("locLat").value = "27.1751";
+    document.getElementById("locLng").value = "78.0421";
+    document.getElementById("locCategory").value = "Landmark";
+    document.getElementById("locNotes").value = "Valid test record";
+  });
+
+  document.getElementById("fillInvalidExample").addEventListener("click", () => {
+    document.getElementById("locId").value = "BAD-" + Math.floor(100 + Math.random() * 800);
+    document.getElementById("locName").value = "Malformed Test Point";
+    document.getElementById("locLat").value = "132.45";
+    document.getElementById("locLng").value = "-210.80";
+    document.getElementById("locCategory").value = "Sensor";
+    document.getElementById("locNotes").value = "Intentionally out-of-bounds test";
+  });
+
+  document.getElementById("loadSamplePasteBtn").addEventListener("click", () => {
+    document.getElementById("pasteInput").value =
+`location_id,name,latitude,longitude,category,notes
+LOC-101,Hawa Mahal Jaipur,26.9239,75.8267,Landmark,Valid pink city node
+LOC-102,Golden Temple Amritsar,31.6200,74.8765,Landmark,Valid northern node
+BAD-103,Latitude Too High,94.12,75.82,Test,Out of [-90 90]
+BAD-104,Non Numeric Entry,26.9N,75.8E,Test,Contains directional letters
+BAD-105,Missing Longitude,19.07,,Test,Blank coordinate field`;
+  });
+
+  // Single record submit
+  document.getElementById("singleForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const box = document.getElementById("singleResult");
+    const payload = {
+      location_id: document.getElementById("locId").value.trim(),
+      name: document.getElementById("locName").value.trim(),
+      latitude: document.getElementById("locLat").value.trim(),
+      longitude: document.getElementById("locLng").value.trim(),
+      category: document.getElementById("locCategory").value,
+      notes: document.getElementById("locNotes").value.trim(),
+    };
+    try {
+      const { ok, data } = await fetchJson("/api/locations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      box.style.display = "block";
+      if (ok) {
+        const warns = data.record.warnings || [];
+        box.className = "alert mt-2 " + (warns.length ? "alert-warn" : "alert-valid");
+        box.innerHTML = `<div><strong>Validated &amp; Saved (${escapeHtml(data.storage)}):</strong> ${escapeHtml(data.record.name)} (${data.record.latitude}, ${data.record.longitude})${warns.length ? "<br>Warning: " + escapeHtml(warns.join(" ")) : ""}</div>`;
+        showToast("Valid coordinate stored.");
+      } else {
+        box.className = "alert alert-invalid mt-2";
+        box.innerHTML = `<div><strong>Rejected &amp; Flagged:</strong> ${escapeHtml((data.record.errors || []).join(" | "))}${data.sns_alert ? `<br><span style="font-size:12px;">SNS Alert: ${escapeHtml(data.sns_alert.alert_id)} (${escapeHtml(data.sns_alert.mode)})</span>` : ""}</div>`;
+        showToast("Invalid coordinate rejected and flagged.", "warn");
+      }
+      await loadLocations();
+      refreshSidebarStatus();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  function showBatchSummary(data) {
+    const el = document.getElementById("batchSummary");
+    el.style.display = "block";
+    const r = data.run;
+    el.className = "alert mt-2 " + (r.invalid_count > 0 ? "alert-warn" : "alert-valid");
+    el.innerHTML = `
+      <div>
+        <strong>Run ${escapeHtml(r.run_id)}:</strong> Processed <strong>${r.total_records}</strong> rows —
+        <span style="color: var(--valid); font-weight: 700;">${r.valid_count} valid</span>,
+        <span style="color: var(--invalid); font-weight: 700;">${r.invalid_count} flagged</span>,
+        ${r.warning_count} warning(s) (${r.validation_rate}% pass rate).
+        ${data.sns_alert ? `<div style="font-size: 12px; margin-top: 4px;">SNS Notification: <span class="mono">${escapeHtml(data.sns_alert.alert_id)}</span> (${escapeHtml(data.sns_alert.mode)})</div>` : ""}
+      </div>
+    `;
+  }
+
+  // Upload file
+  document.getElementById("uploadFileBtn").addEventListener("click", async () => {
+    const input = document.getElementById("batchFileInput");
+    if (!input.files.length) {
+      showToast("Select a .csv or .json file first.", "warn");
+      return;
+    }
+    const formData = new FormData();
+    formData.append("file", input.files[0]);
+    formData.append("save_valid", "true");
+    try {
+      const { ok, data } = await fetchJson("/api/upload", { method: "POST", body: formData });
+      if (!ok) {
+        showToast(data.message || "Upload failed.", "error");
+        return;
+      }
+      showBatchSummary(data);
+      showToast(`Uploaded ${data.filename}: ${data.run.valid_count} valid, ${data.run.invalid_count} invalid.`);
+      await loadLocations();
+      refreshSidebarStatus();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  // Paste CSV or JSON
+  document.getElementById("validatePasteBtn").addEventListener("click", async () => {
+    const raw = document.getElementById("pasteInput").value.trim();
+    if (!raw) {
+      showToast("Paste CSV or JSON rows first.", "warn");
+      return;
+    }
+    let body = { save_valid: true, notify_sns: true, source: "pasted_input" };
+    if (raw.startsWith("[") || raw.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(raw);
+        body.records = Array.isArray(parsed) ? parsed : (parsed.locations || parsed.records || [parsed]);
+      } catch (err) {
+        showToast("Invalid JSON syntax: " + err.message, "error");
+        return;
+      }
+    } else {
+      body.csv_text = raw;
+    }
+    try {
+      const { ok, data } = await fetchJson("/api/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!ok) {
+        showToast(data.message || "Validation failed.", "error");
+        return;
+      }
+      showBatchSummary(data);
+      showToast(`Validated ${data.run.total_records} pasted records.`);
+      await loadLocations();
+      refreshSidebarStatus();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  function renderValidationTable() {
+    let rows = [];
+    if (activeFilter === "valid") rows = validLocations;
+    else if (activeFilter === "invalid") rows = flaggedLocations;
+    else rows = [...validLocations, ...flaggedLocations];
+
+    document.getElementById("cntAll").textContent = validLocations.length + flaggedLocations.length;
+    document.getElementById("cntValid").textContent = validLocations.length;
+    document.getElementById("cntInvalid").textContent = flaggedLocations.length;
+
+    const tbody = document.getElementById("validationTableBody");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-state">No records match this filter.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = rows.map(r => {
+      const isValid = r.is_valid !== false && r.status === "VALID";
+      const warnings = r.warnings || [];
+      const errors = r.errors || [];
+      const noteHtml = isValid
+        ? (warnings.length
+            ? `<span class="badge badge-warn">Warning</span> <span style="font-size: 12px;">${escapeHtml(warnings.join(" "))}</span>`
+            : `<span style="color: var(--valid); font-size: 12px;">Bounds &amp; schema verified</span>`)
+        : `<span style="color: var(--invalid); font-size: 12px;">${escapeHtml(errors.join(" • "))}</span>`;
+
+      return `
+        <tr>
+          <td>
+            ${isValid
+              ? `<span class="badge badge-valid">VALID</span>`
+              : `<span class="badge badge-invalid">INVALID</span>`}
+          </td>
+          <td class="mono" style="font-weight: 700;">${escapeHtml(r.location_id)}</td>
+          <td>
+            <div style="font-weight: 600;">${escapeHtml(r.name)}</div>
+            <div style="font-size: 11.5px; color: var(--text-muted);">${escapeHtml(r.category || "General")}</div>
+          </td>
+          <td class="mono">${fmtCoord(r.latitude)}</td>
+          <td class="mono">${fmtCoord(r.longitude)}</td>
+          <td style="max-width: 300px;">${noteHtml}</td>
+          <td>
+            ${isValid
+              ? `<button class="btn btn-danger btn-sm" onclick="deleteLoc('${escapeHtml(r.location_id)}')">Delete</button>`
+              : `<span class="badge badge-neutral">Isolated</span>`}
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  async function deleteLoc(id) {
+    try {
+      const { ok, data } = await fetchJson(`/api/locations/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (ok) {
+        showToast(data.message);
+        await loadLocations();
+        refreshSidebarStatus();
+      } else {
+        showToast(data.message, "error");
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  async function loadLocations() {
+    try {
+      const { data } = await fetchJson("/api/locations");
+      validLocations = data.locations || [];
+      flaggedLocations = data.flagged_records || [];
+      renderValidationTable();
+    } catch (err) {
+      showToast("Failed to load locations: " + err.message, "error");
+    }
+  }
+
+  window.onSampleReloaded = loadLocations;
+  loadLocations();
+</script>
+{% endblock %}

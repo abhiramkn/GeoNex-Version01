@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}DynamoDB Explorer{% endblock %}
+{% block page_title %}DynamoDB Table Explorer &amp; Validation History{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <div>
+      <div class="card-title">Browse CC0506 Tables</div>
+      <div class="card-subtitle">Mirrors the exact schema of <span class="mono">CC0506_Locations</span>, <span class="mono">CC0506_Distances</span>, and <span class="mono">CC0506_ValidationRuns</span></div>
+    </div>
+    <div class="flex-row">
+      <input class="input" id="explorerSearch" placeholder="Search records..." style="width: 200px; padding: 6px 10px;" />
+      <a href="/api/export/csv?type=locations" class="btn btn-outline btn-sm">CSV Locations</a>
+      <a href="/api/export/csv?type=distances" class="btn btn-outline btn-sm">CSV Distances</a>
+      <button class="btn btn-danger btn-sm" id="clearLocalBtn">Clear Local Data</button>
+    </div>
+  </div>
+  <div class="card-body" style="padding-bottom: 0;">
+    <div class="tabs" id="tableTabs">
+      <button class="tab-btn active" data-table="locations">CC0506_Locations (<span id="tCntLoc">0</span>)</button>
+      <button class="tab-btn" data-table="distances">CC0506_Distances (<span id="tCntDist">0</span>)</button>
+      <button class="tab-btn" data-table="runs">CC0506_ValidationRuns (<span id="tCntRuns">0</span>)</button>
+      <button class="tab-btn" data-table="sns">SNS Alert Log (<span id="tCntSns">0</span>)</button>
+    </div>
+  </div>
+  <div class="table-wrap mt-2" id="explorerTableWrap">
+    <div class="empty-state">Loading records...</div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let activeTable = "locations";
+  let cache = { locations: [], distances: [], runs: [], sns: [] };
+
+  document.querySelectorAll("#tableTabs .tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#tableTabs .tab-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeTable = btn.dataset.table;
+      renderExplorer();
+    });
+  });
+
+  document.getElementById("explorerSearch").addEventListener("input", renderExplorer);
+
+  document.getElementById("clearLocalBtn").addEventListener("click", async () => {
+    if (!confirm("Clear local workspace records? (Does not wipe remote AWS DynamoDB tables.)")) return;
+    const { data } = await fetchJson("/api/data/clear", { method: "POST" });
+    showToast(data.message, "warn");
+    await loadAllTables();
+    refreshSidebarStatus();
+  });
+
+  function renderExplorer() {
+    const q = document.getElementById("explorerSearch").value.trim().toLowerCase();
+    const wrap = document.getElementById("explorerTableWrap");
+
+    if (activeTable === "locations") {
+      const rows = cache.locations.filter(l => !q || JSON.stringify(l).toLowerCase().includes(q));
+      if (!rows.length) { wrap.innerHTML = `<div class="empty-state">No records in CC0506_Locations.</div>`; return; }
+      wrap.innerHTML = `<table><thead><tr><th>PK: location_id</th><th>Name</th><th>Latitude</th><th>Longitude</th><th>Category</th><th>Validated At</th><th>Action</th></tr></thead><tbody>
+        ${rows.map(l => `<tr>
+          <td class="mono" style="font-weight:700;">${escapeHtml(l.location_id)}</td>
+          <td>${escapeHtml(l.name)}</td>
+          <td class="mono">${fmtCoord(l.latitude)}</td>
+          <td class="mono">${fmtCoord(l.longitude)}</td>
+          <td><span class="badge badge-neutral">${escapeHtml(l.category || "General")}</span></td>
+          <td class="mono" style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(l.validated_at || "")}</td>
+          <td><button class="btn btn-danger btn-sm" onclick="delLoc('${escapeHtml(l.location_id)}')">Delete</button></td>
+        </tr>`).join("")}</tbody></table>`;
+    } else if (activeTable === "distances") {
+      const rows = cache.distances.filter(d => !q || JSON.stringify(d).toLowerCase().includes(q));
+      if (!rows.length) { wrap.innerHTML = `<div class="empty-state">No records in CC0506_Distances.</div>`; return; }
+      wrap.innerHTML = `<table><thead><tr><th>PK: distance_id</th><th>Route</th><th>Distance (km)</th><th>Bearing</th><th>Computed At</th><th>Action</th></tr></thead><tbody>
+        ${rows.map(d => `<tr>
+          <td class="mono" style="font-weight:700;">${escapeHtml(d.distance_id)}</td>
+          <td>${escapeHtml(d.from_name)} → ${escapeHtml(d.to_name)}</td>
+          <td class="mono" style="font-weight:700;color:var(--primary);">${fmtNum(d.distance_km)} km</td>
+          <td><span class="badge badge-info">${escapeHtml(d.compass_direction)} ${d.bearing_deg}°</span></td>
+          <td class="mono" style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(d.computed_at || "")}</td>
+          <td><button class="btn btn-danger btn-sm" onclick="delDist('${escapeHtml(d.distance_id)}')">Delete</button></td>
+        </tr>`).join("")}</tbody></table>`;
+    } else if (activeTable === "runs") {
+      const rows = cache.runs.filter(r => !q || JSON.stringify(r).toLowerCase().includes(q));
+      if (!rows.length) { wrap.innerHTML = `<div class="empty-state">No records in CC0506_ValidationRuns.</div>`; return; }
+      wrap.innerHTML = `<table><thead><tr><th>PK: run_id</th><th>Source</th><th>Total</th><th>Valid</th><th>Invalid</th><th>Pass Rate</th><th>SNS Alert</th><th>Executed At</th></tr></thead><tbody>
+        ${rows.map(r => `<tr>
+          <td class="mono" style="font-weight:700;">${escapeHtml(r.run_id)}</td>
+          <td>${escapeHtml(r.source)}</td>
+          <td class="mono">${r.total_records}</td>
+          <td><span class="badge badge-valid">${r.valid_count}</span></td>
+          <td><span class="badge badge-invalid">${r.invalid_count}</span></td>
+          <td class="mono" style="font-weight:700;">${r.validation_rate}%</td>
+          <td class="mono" style="font-size:11.5px;">${escapeHtml(r.sns_alert_id || "—")}</td>
+          <td class="mono" style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(r.executed_at || "")}</td>
+        </tr>`).join("")}</tbody></table>`;
+    } else {
+      const rows = cache.sns.filter(s => !q || JSON.stringify(s).toLowerCase().includes(q));
+      if (!rows.length) { wrap.innerHTML = `<div class="empty-state">No SNS alerts logged yet.</div>`; return; }
+      wrap.innerHTML = `<table><thead><tr><th>Alert ID</th><th>Mode</th><th>Subject</th><th>Message</th><th>Timestamp</th></tr></thead><tbody>
+        ${rows.map(s => `<tr>
+          <td class="mono" style="font-weight:700;">${escapeHtml(s.alert_id)}</td>
+          <td><span class="badge ${s.delivered ? "badge-valid" : "badge-warn"}">${escapeHtml(s.mode)}</span></td>
+          <td style="font-weight:600;">${escapeHtml(s.subject)}</td>
+          <td style="font-size:12px;max-width:340px;">${escapeHtml(s.message)}</td>
+          <td class="mono" style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(s.timestamp)}</td>
+        </tr>`).join("")}</tbody></table>`;
+    }
+  }
+
+  window.delLoc = async (id) => {
+    await fetchJson(`/api/locations/${encodeURIComponent(id)}`, { method: "DELETE" });
+    showToast(`Deleted location ${id}`);
+    loadAllTables();
+    refreshSidebarStatus();
+  };
+  window.delDist = async (id) => {
+    await fetchJson(`/api/distances/${encodeURIComponent(id)}`, { method: "DELETE" });
+    showToast(`Deleted distance ${id}`);
+    loadAllTables();
+    refreshSidebarStatus();
+  };
+
+  async function loadAllTables() {
+    try {
+      const [locRes, distRes, runRes] = await Promise.all([
+        fetchJson("/api/locations"),
+        fetchJson("/api/distances"),
+        fetchJson("/api/runs"),
+      ]);
+      cache.locations = locRes.data.locations || [];
+      cache.distances = distRes.data.distances || [];
+      cache.runs = runRes.data.runs || [];
+      cache.sns = runRes.data.sns_logs || [];
+      document.getElementById("tCntLoc").textContent = cache.locations.length;
+      document.getElementById("tCntDist").textContent = cache.distances.length;
+      document.getElementById("tCntRuns").textContent = cache.runs.length;
+      document.getElementById("tCntSns").textContent = cache.sns.length;
+      renderExplorer();
+    } catch (err) {
+      showToast("Failed to load explorer data: " + err.message, "error");
+    }
+  }
+
+  window.onSampleReloaded = loadAllTables;
+  loadAllTables();
+</script>
+{% endblock %}

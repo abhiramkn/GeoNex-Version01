@@ -1,0 +1,1484 @@
+{% extends "base.html" %}
+{% block title %}Map Visualization{% endblock %}
+{% block page_title %}Interactive Satellite Map &amp; Distance Ruler{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+<style>
+  /* Full-bleed Google Maps style viewport inside the content area */
+  main.content {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+
+  .gmap-shell {
+    position: relative;
+    width: 100%;
+    height: calc(100vh - 60px);
+    min-height: 580px;
+    overflow: hidden;
+    background: #06090f;
+    font-family: var(--sans);
+  }
+
+  #leafletMap {
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    background: #1d2b3a;
+  }
+  #offlineCanvas {
+    width: 100%;
+    height: 100%;
+    display: none;
+    cursor: grab;
+    z-index: 1;
+  }
+  #offlineCanvas:active { cursor: grabbing; }
+
+  /* Hide Leaflet default zoom so we can place crisp Google-style zoom controls bottom-right */
+  .leaflet-control-zoom { display: none !important; }
+  .leaflet-control-attribution {
+    background: rgba(255,255,255,0.78) !important;
+    font-size: 10px !important;
+    padding: 1px 6px !important;
+    border-radius: 4px 0 0 0;
+  }
+
+  /* Floating Top-Left Search & Places Card */
+  .gmap-left-panel {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    width: 340px;
+    max-width: calc(100% - 28px);
+    z-index: 600;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    pointer-events: none;
+  }
+  .gmap-left-panel > * { pointer-events: auto; }
+
+  .gmap-card {
+    background: rgba(10, 14, 21, 0.80);
+    backdrop-filter: blur(18px) saturate(120%);
+    -webkit-backdrop-filter: blur(18px) saturate(120%);
+    border-radius: 12px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.48);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    overflow: hidden;
+  }
+
+  .gmap-search-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px 6px 14px;
+    height: 46px;
+  }
+  .gmap-search-input {
+    flex: 1;
+    border: none;
+    outline: none;
+    font-size: 13.5px;
+    color: #f8fafc;
+    background: transparent;
+    min-width: 0;
+  }
+  .gmap-search-input::placeholder { color: #94a3b8; }
+  .gmap-icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: #cbd5e1;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .gmap-icon-btn:hover { background: rgba(255, 255, 255, 0.10); color: #ffffff; }
+  .gmap-icon-btn.primary { color: #e5b87a; }
+  .gmap-icon-btn.active {
+    background: #f8fafc;
+    color: #090d14;
+  }
+
+  .gmap-panel-body {
+    border-top: 1px solid rgba(255, 255, 255, 0.10);
+    max-height: calc(100vh - 210px);
+    overflow-y: auto;
+  }
+  .gmap-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 14px 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #94a3b8;
+  }
+  .gmap-saved-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 9px 14px;
+    cursor: pointer;
+    transition: background 0.12s ease;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .gmap-saved-row:last-child { border-bottom: none; }
+  .gmap-saved-row:hover { background: rgba(255, 255, 255, 0.06); }
+  .gmap-saved-row.selected { background: rgba(229, 184, 122, 0.12); box-shadow: inset 2px 0 0 #e5b87a; }
+  .gmap-row-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.08);
+    color: #cbd5e1;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  .gmap-row-icon.warn { background: rgba(229, 184, 122, 0.16); color: #f3d5a5; border-color: rgba(229, 184, 122, 0.36); }
+  .gmap-row-icon.valid { background: rgba(74, 222, 128, 0.14); color: #86efac; border-color: rgba(74, 222, 128, 0.34); }
+  .gmap-row-text { flex: 1; min-width: 0; }
+  .gmap-row-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: #f8fafc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .gmap-row-sub {
+    font-size: 11px;
+    color: #94a3b8;
+    font-family: var(--mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .gmap-row-action {
+    font-size: 11px;
+    font-weight: 500;
+    color: #cbd5e1;
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .gmap-row-action:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+
+  .gmap-route-card {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .gmap-mode-row { display: flex; gap: 6px; }
+  .gmap-travel-btn {
+    flex: 1;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 999px;
+    padding: 5px 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #cbd5e1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .gmap-travel-btn.active {
+    background: #f8fafc;
+    border-color: #f8fafc;
+    color: #090d14;
+  }
+  .gmap-route-stats {
+    background: rgba(147, 197, 253, 0.10);
+    border: 1px solid rgba(147, 197, 253, 0.28);
+    border-radius: 9px;
+    padding: 9px 11px;
+    font-size: 12px;
+    color: #e2e8f0;
+  }
+  .gmap-route-stats .big { font-size: 14.5px; font-weight: 600; color: #f8fafc; }
+
+  .gmap-chips {
+    position: absolute;
+    top: 14px;
+    left: 370px;
+    right: 16px;
+    z-index: 590;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+  .gmap-chips::-webkit-scrollbar { display: none; }
+  .gmap-chip {
+    background: rgba(10, 14, 21, 0.78);
+    backdrop-filter: blur(14px);
+    color: #e2e8f0;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    padding: 6px 13px;
+    font-size: 12px;
+    font-weight: 500;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+    cursor: pointer;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  }
+  .gmap-chip:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+  .gmap-chip.active {
+    background: #f8fafc;
+    color: #090d14;
+    border-color: #f8fafc;
+  }
+  .gmap-chip.ruler-active {
+    background: #e5b87a;
+    color: #140e06;
+    border-color: #e5b87a;
+  }
+
+  /* Bright / Light Theme Map HUD Overrides */
+  html[data-theme="light"] .gmap-card,
+  html[data-theme="light"] .gmap-chip,
+  html[data-theme="light"] .gmap-layers-menu,
+  html[data-theme="light"] .gmap-fab-stack,
+  html[data-theme="light"] .gmap-fab-round,
+  html[data-theme="light"] .measure-bar,
+  html[data-theme="light"] .canvas-popup,
+  html[data-theme="light"] .engine-pill {
+    background: rgba(255, 255, 255, 0.90);
+    border-color: rgba(15, 23, 42, 0.14);
+    color: #0f172a;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+  }
+  html[data-theme="light"] .gmap-search-input,
+  html[data-theme="light"] .gmap-row-title,
+  html[data-theme="light"] .measure-title,
+  html[data-theme="light"] .gmap-route-stats .big { color: #0f172a; }
+  html[data-theme="light"] .gmap-row-sub,
+  html[data-theme="light"] .measure-sub,
+  html[data-theme="light"] .gmap-panel-header { color: #475569; }
+  html[data-theme="light"] .gmap-saved-row { border-bottom-color: rgba(15, 23, 42, 0.08); }
+  html[data-theme="light"] .gmap-saved-row:hover { background: rgba(15, 23, 42, 0.04); }
+  html[data-theme="light"] .gmap-icon-btn,
+  html[data-theme="light"] .gmap-fab-btn,
+  html[data-theme="light"] .gmap-fab-round { color: #334155; }
+  html[data-theme="light"] .gmap-icon-btn:hover,
+  html[data-theme="light"] .gmap-fab-btn:hover,
+  html[data-theme="light"] .gmap-fab-round:hover { background: rgba(15, 23, 42, 0.06); color: #0f172a; }
+  html[data-theme="light"] .gmap-chip.active,
+  html[data-theme="light"] .gmap-travel-btn.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+  html[data-theme="light"] .gmap-travel-btn,
+  html[data-theme="light"] .layer-option { background: rgba(15, 23, 42, 0.04); border-color: rgba(15, 23, 42, 0.12); color: #334155; }
+  html[data-theme="light"] .gmap-row-action { color: #0284c7; border-color: rgba(2, 132, 199, 0.30); }
+  html[data-theme="light"] .gmap-route-stats { background: rgba(224, 242, 254, 0.90); color: #0c4a6e; border-color: rgba(2, 132, 199, 0.28); }
+  html[data-theme="light"] .gmap-panel-body,
+  html[data-theme="light"] .search-results,
+  html[data-theme="light"] .gmap-fab-btn { border-color: rgba(15, 23, 42, 0.10); }
+
+  .gmap-layers-btn {
+    position: absolute;
+    left: 14px;
+    bottom: 22px;
+    z-index: 600;
+    width: 76px;
+    height: 76px;
+    border-radius: 10px;
+    border: 1.5px solid rgba(255, 255, 255, 0.55);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+    cursor: pointer;
+    overflow: hidden;
+    padding: 0;
+    background:
+      linear-gradient(135deg, rgba(16, 40, 52, 0.55), rgba(30, 41, 59, 0.55)),
+      repeating-linear-gradient(45deg, #1b2f38 0 10px, #253b44 10px 20px);
+    display: flex;
+    align-items: flex-end;
+  }
+  .gmap-layers-btn.street-preview {
+    background: linear-gradient(135deg, #cbd5e1, #64748b);
+  }
+  .gmap-layers-btn span {
+    width: 100%;
+    text-align: center;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #f8fafc;
+    background: rgba(6, 9, 14, 0.80);
+    padding: 3px 0;
+  }
+
+  .gmap-layers-menu {
+    position: absolute;
+    left: 100px;
+    bottom: 22px;
+    z-index: 610;
+    background: rgba(10, 14, 21, 0.90);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+    padding: 7px;
+    display: none;
+    gap: 6px;
+    align-items: center;
+  }
+  .gmap-layers-menu.open { display: flex; }
+  .layer-option {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 7px;
+    padding: 6px 10px;
+    background: rgba(255, 255, 255, 0.04);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    color: #cbd5e1;
+    white-space: nowrap;
+  }
+  .layer-option:hover { background: rgba(255, 255, 255, 0.10); color: #fff; }
+  .layer-option.active {
+    border-color: rgba(229, 184, 122, 0.55);
+    background: rgba(229, 184, 122, 0.16);
+    color: #f3d5a5;
+  }
+
+  .gmap-right-controls {
+    position: absolute;
+    right: 14px;
+    bottom: 52px;
+    z-index: 600;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-end;
+  }
+  .gmap-fab-stack {
+    background: rgba(10, 14, 21, 0.84);
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 9px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.44);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .gmap-fab-btn {
+    width: 36px;
+    height: 36px;
+    border: none;
+    background: transparent;
+    color: #e2e8f0;
+    font-size: 17px;
+    font-weight: 500;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  }
+  .gmap-fab-btn:last-child { border-bottom: none; }
+  .gmap-fab-btn:hover { background: rgba(255, 255, 255, 0.10); color: #fff; }
+  .gmap-fab-round {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(10, 14, 21, 0.84);
+    backdrop-filter: blur(14px);
+    color: #e2e8f0;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.44);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+  .gmap-fab-round:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+
+  .measure-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 22px;
+    transform: translateX(-50%);
+    z-index: 610;
+    background: rgba(10, 14, 21, 0.88);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 12px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.54);
+    padding: 10px 15px;
+    display: none;
+    align-items: center;
+    gap: 14px;
+    min-width: 290px;
+    max-width: calc(100% - 210px);
+  }
+  .measure-bar.open { display: flex; }
+  .measure-title { font-size: 12.5px; font-weight: 600; color: #f8fafc; }
+  .measure-sub { font-size: 11.5px; color: #cbd5e1; font-family: var(--mono); }
+
+  /* Crisp Google-style Route Callout Badge on Map */
+  .route-callout {
+    background: #2324d8;
+    color: #fff;
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    box-shadow: 0 3px 12px rgba(0,0,0,0.38);
+    white-space: nowrap;
+    border: 1.5px solid rgba(255,255,255,0.28);
+    line-height: 1.25;
+  }
+  .route-callout small {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.92;
+  }
+
+  /* White Ruler Distance Labels (Screenshot 1 style!) */
+  .ruler-label {
+    color: #ffffff;
+    font-size: 11.5px;
+    font-weight: 800;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    text-shadow:
+      -1px -1px 0 #111827,
+       1px -1px 0 #111827,
+      -1px  1px 0 #111827,
+       1px  1px 0 #111827,
+       0 2px 4px rgba(0,0,0,0.85);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  /* White Draggable Measure Node */
+  .measure-node {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2.5px solid #1f2937;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+    cursor: grab;
+  }
+  .measure-node:hover { transform: scale(1.18); border-color: #1a73e8; }
+
+  /* Place Name Halo Label (compact & crisp) */
+  .place-halo {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #ffffff !important;
+    font-weight: 700 !important;
+    font-size: 10.5px !important;
+    text-shadow:
+      -1px -1px 0 rgba(0,0,0,0.9),
+       1px -1px 0 rgba(0,0,0,0.9),
+      -1px  1px 0 rgba(0,0,0,0.9),
+       1px  1px 0 rgba(0,0,0,0.9),
+       0 1px 3px rgba(0,0,0,0.8);
+    padding: 0 !important;
+  }
+  .place-halo::before { display: none !important; }
+
+  /* Search dropdown hint */
+  .search-results {
+    border-top: 1px solid rgba(255, 255, 255, 0.10);
+    max-height: 220px;
+    overflow-y: auto;
+    display: none;
+  }
+  .search-results.open { display: block; }
+
+  .canvas-popup {
+    position: absolute;
+    z-index: 620;
+    background: rgba(10, 14, 21, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+    border-radius: 10px;
+    padding: 10px 12px;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.54);
+    font-size: 12.5px;
+    min-width: 195px;
+    display: none;
+  }
+
+  .engine-pill {
+    position: absolute;
+    right: 62px;
+    bottom: 52px;
+    z-index: 580;
+    background: rgba(10, 14, 21, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #cbd5e1;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 999px;
+    backdrop-filter: blur(8px);
+    display: none;
+  }
+  .engine-pill.show { display: block; }
+
+  @media (max-width: 900px) {
+    .gmap-left-panel { width: calc(100% - 28px); }
+    .gmap-chips { top: 70px; left: 14px; right: 14px; }
+    .gmap-panel-body { max-height: 220px; }
+    .measure-bar { bottom: 110px; min-width: 260px; max-width: calc(100% - 28px); }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="gmap-shell">
+  <!-- Full-Bleed Map -->
+  <div id="leafletMap"></div>
+  <canvas id="offlineCanvas"></canvas>
+  <div class="canvas-popup" id="canvasPopup"></div>
+
+  <!-- Top-Left Google Maps Style Floating Search & Saved Locations Card -->
+  <div class="gmap-left-panel">
+    <div class="gmap-card">
+      <div class="gmap-search-bar">
+        <input
+          type="text"
+          id="mapSearchInput"
+          class="gmap-search-input"
+          placeholder="Search places or lat, lng..."
+          autocomplete="off"
+        />
+        <button class="gmap-icon-btn" id="searchGoBtn" title="Search">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </button>
+        <button class="gmap-icon-btn primary" id="toggleRouteBtn" title="Directions &amp; Road Route">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M21.71 11.29l-9-9a1 1 0 0 0-1.42 0l-9 9a1 1 0 0 0 0 1.42l9 9a1 1 0 0 0 1.42 0l9-9a1 1 0 0 0 0-1.42zM14 14.5V12h-4v3H8v-4a1 1 0 0 1 1-1h5V7.5l3.5 3.5L14 14.5z"/></svg>
+        </button>
+        <button class="gmap-icon-btn" id="collapsePanelBtn" title="Toggle Panel">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="18 15 12 9 6 15"/></svg>
+        </button>
+      </div>
+
+      <!-- Live Search Results Dropdown -->
+      <div class="search-results" id="searchResults"></div>
+
+      <!-- Route Planner View -->
+      <div id="routePlannerPanel" style="display: none; border-top: 1px solid rgba(255, 255, 255, 0.10);">
+        <div class="gmap-route-card">
+          <div class="gmap-mode-row">
+            <button class="gmap-travel-btn active" data-profile="driving">🚗 Drive</button>
+            <button class="gmap-travel-btn" data-profile="cycling">🚲 Bike</button>
+            <button class="gmap-travel-btn" data-profile="foot">🚶 Walk</button>
+          </div>
+          <select class="select" id="routeFromSelect" aria-label="Start location"></select>
+          <select class="select" id="routeToSelect" aria-label="Destination location"></select>
+          <div class="flex-row">
+            <button class="btn btn-accent btn-sm" id="drawRouteBtn" style="flex: 1;">Draw Route + Straight Line</button>
+            <button class="btn btn-outline btn-sm" id="clearRouteBtn">Clear</button>
+          </div>
+          <div class="gmap-route-stats" id="routeStatsBox" style="display: none;"></div>
+        </div>
+      </div>
+
+      <!-- Saved / Validated Locations List -->
+      <div class="gmap-panel-body" id="savedPanelBody">
+        <div class="gmap-panel-header">
+          <span>Validated Locations (<span id="mapPtCount">0</span>)</span>
+          <a href="/validate" style="color: #e5b87a; text-transform: none; font-size: 11.5px; font-weight: 500;">+ Add</a>
+        </div>
+        <div id="savedListWrap">
+          <div class="empty-state" style="padding: 16px;">Loading locations...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compact Quick Action Card -->
+    <div class="gmap-card" style="padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px;" id="quickToolsCard">
+      <button class="btn btn-primary btn-sm" id="toggleMeasureBtn" style="flex: 1;">📏 Measure Distance</button>
+      <button class="btn btn-outline btn-sm" id="downloadMapHtmlBtn" title="Export standalone interactive HTML map">Export HTML</button>
+    </div>
+  </div>
+
+  <!-- Top-Center Floating Category Filter Pills (Google Maps style) -->
+  <div class="gmap-chips" id="categoryChips">
+    <button class="gmap-chip active" data-cat="ALL">All Points</button>
+    <button class="gmap-chip" data-cat="Landmark">🏛️ Landmarks</button>
+    <button class="gmap-chip" data-cat="Transit">🚉 Transit</button>
+    <button class="gmap-chip" data-cat="Civic">🏢 Civic</button>
+    <button class="gmap-chip" data-cat="Coastal">🌊 Coastal</button>
+    <button class="gmap-chip" data-cat="Global Hub">🌍 Global Hubs</button>
+    <button class="gmap-chip" data-cat="Sensor">📡 Sensors</button>
+    <button class="gmap-chip" id="chipMeasureToggle">📏 Ruler Mode</button>
+    <button class="gmap-chip" id="chipRadiusToggle">◎ Radius Ring</button>
+  </div>
+
+  <!-- Bottom-Left Layers Thumbnail Button -->
+  <button class="gmap-layers-btn" id="layersToggleBtn" title="Switch map layers">
+    <span id="layersBtnLabel">Layers</span>
+  </button>
+  <div class="gmap-layers-menu" id="layersMenu">
+    <button class="layer-option active" data-layer="satellite">Satellite Hybrid</button>
+    <button class="layer-option" data-layer="street">Street Map</button>
+    <button class="layer-option" data-layer="light">Clean Light</button>
+    <button class="layer-option" data-layer="offline">Offline Canvas</button>
+  </div>
+
+  <!-- Bottom-Center Measure Distance Floating Bar -->
+  <div class="measure-bar" id="measureBar">
+    <div>
+      <div class="measure-title">Measure Distance</div>
+      <div class="measure-sub" id="measureReadout">Click anywhere on the map to add points</div>
+    </div>
+    <button class="btn btn-outline btn-sm" id="undoMeasureBtn">Undo</button>
+    <button class="btn btn-danger btn-sm" id="clearMeasureBtn">Clear</button>
+  </div>
+
+  <div class="engine-pill" id="enginePill">Offline Canvas Active</div>
+
+  <!-- Bottom-Right Zoom & Fit Controls -->
+  <div class="gmap-right-controls">
+    <button class="gmap-fab-round" id="fitAllFab" title="Fit all validated points">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+    </button>
+    <div class="gmap-fab-stack">
+      <button class="gmap-fab-btn" id="zoomInFab" title="Zoom in">+</button>
+      <button class="gmap-fab-btn" id="zoomOutFab" title="Zoom out">−</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+  // State
+  let allLocations = [];
+  let activeCategory = "ALL";
+  let selectedLocId = "";
+  let currentLayerMode = "satellite";
+  let useLeaflet = false;
+  let leafletMap = null;
+  let tileLayerGroup = null;
+  let markerLayer = null;
+  let routeLayer = null;
+  let measureLayer = null;
+  let radiusLayer = null;
+  let showRadius = false;
+  let panelCollapsed = false;
+  let travelProfile = "driving";
+  const markerMap = {};
+
+  // Interactive Measure Distance state (Google Maps white ruler with tick marks!)
+  let measureMode = false;
+  let measurePoints = []; // array of L.LatLng
+
+  // Offline canvas fallback state
+  let canvasZoom = 1, canvasPanX = 0, canvasPanY = 0;
+  let isDragging = false, dragStart = { x: 0, y: 0 };
+  let projectedPoints = [];
+
+  // Math helper
+  function haversineKm(lat1, lng1, lat2, lng2) {
+    const R = 6371.0088;
+    const toRad = d => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1), dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+  }
+
+  function interpolateLatLng(a, b, t) {
+    return [a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t];
+  }
+
+  function formatDistLabel(km) {
+    return km >= 1 ? `${km.toFixed(2)} km` : `${Math.round(km * 1000)} m`;
+  }
+
+  function getFilteredLocations() {
+    if (activeCategory === "ALL") return allLocations;
+    return allLocations.filter(l => (l.category || "General") === activeCategory);
+  }
+
+  // Compact Google-style Pin SVG Icon (small, sleek, uncluttered)
+  function createPinIcon(color = "#ea4335", size = 16) {
+    const h = Math.round(size * 1.25);
+    const svg = `<svg width="${size}" height="${h}" viewBox="0 0 28 35" xmlns="http://www.w3.org/2000/svg">
+      <path d="M14 0C6.27 0 0 6.27 0 14c0 9.6 14 21 14 21s14-11.4 14-21C28 6.27 21.73 0 14 0z" fill="${color}" stroke="#ffffff" stroke-width="2.6"/>
+      <circle cx="14" cy="13.5" r="4" fill="#ffffff"/>
+    </svg>`;
+    return L.divIcon({
+      className: "",
+      html: svg,
+      iconSize: [size, h],
+      iconAnchor: [size / 2, h],
+      popupAnchor: [0, -Math.round(h * 0.85)],
+    });
+  }
+
+  // Layer Switcher (Satellite Hybrid default, matching uploaded screenshots!)
+  function applyTileLayer(mode) {
+    currentLayerMode = mode;
+    document.querySelectorAll(".layer-option").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.layer === mode);
+    });
+    const layersBtn = document.getElementById("layersToggleBtn");
+    layersBtn.classList.toggle("street-preview", mode === "street" || mode === "light");
+    document.getElementById("layersBtnLabel").textContent = mode === "satellite" ? "Satellite" : mode === "street" ? "Street" : mode === "light" ? "Light" : "Canvas";
+
+    if (mode === "offline" || typeof window.L === "undefined") {
+      enableOfflineCanvas();
+      return;
+    }
+
+    initLeaflet();
+    tileLayerGroup.clearLayers();
+
+    if (mode === "satellite") {
+      // High-res satellite imagery + crisp roads + place names overlay
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+        attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics",
+        maxZoom: 19,
+      }).addTo(tileLayerGroup);
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 19,
+        opacity: 0.9,
+      }).addTo(tileLayerGroup);
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 19,
+      }).addTo(tileLayerGroup);
+    } else if (mode === "street") {
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 19,
+      }).addTo(tileLayerGroup);
+    } else {
+      // Free Esri Light Gray Canvas (no API key required)
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+        attribution: "Tiles &copy; Esri",
+        maxZoom: 16,
+      }).addTo(tileLayerGroup);
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 16,
+      }).addTo(tileLayerGroup);
+    }
+  }
+
+  function initLeaflet() {
+    if (typeof window.L === "undefined") {
+      enableOfflineCanvas();
+      return;
+    }
+    useLeaflet = true;
+    document.getElementById("leafletMap").style.display = "block";
+    document.getElementById("offlineCanvas").style.display = "none";
+    document.getElementById("enginePill").classList.remove("show");
+
+    if (!leafletMap) {
+      leafletMap = L.map("leafletMap", {
+        zoomControl: false,
+        worldCopyJump: true,
+      }).setView([20.5937, 78.9629], 5);
+
+      tileLayerGroup = L.layerGroup().addTo(leafletMap);
+      radiusLayer = L.layerGroup().addTo(leafletMap);
+      routeLayer = L.layerGroup().addTo(leafletMap);
+      measureLayer = L.layerGroup().addTo(leafletMap);
+      markerLayer = L.layerGroup().addTo(leafletMap);
+
+      // Click map to drop ruler points when Measure Mode is active
+      leafletMap.on("click", (e) => {
+        if (!measureMode) return;
+        measurePoints.push(e.latlng);
+        renderMeasureRuler();
+      });
+    }
+  }
+
+  function enableOfflineCanvas() {
+    useLeaflet = false;
+    document.getElementById("leafletMap").style.display = "none";
+    document.getElementById("offlineCanvas").style.display = "block";
+    document.getElementById("enginePill").classList.add("show");
+    drawOfflineCanvas();
+  }
+
+  // Render validated pins on Leaflet
+  function renderMarkers() {
+    const filtered = getFilteredLocations();
+    if (!useLeaflet || !leafletMap) {
+      drawOfflineCanvas();
+      return;
+    }
+    markerLayer.clearLayers();
+    radiusLayer.clearLayers();
+    Object.keys(markerMap).forEach(k => delete markerMap[k]);
+
+    filtered.forEach(loc => {
+      const hasWarn = (loc.warnings || []).length > 0;
+      const isSelected = loc.location_id === selectedLocId;
+      const pinColor = isSelected ? "#ea4335" : hasWarn ? "#f59e0b" : "#10b981";
+      const marker = L.marker([loc.latitude, loc.longitude], {
+        icon: createPinIcon(pinColor, isSelected ? 20 : 15),
+        zIndexOffset: isSelected ? 500 : 100,
+      });
+
+      const popup = `
+        <div style="font-family: -apple-system, sans-serif; min-width: 210px;">
+          <div style="font-size: 11px; font-weight: 700; color: ${pinColor};">${escapeHtml(loc.location_id)} · ${escapeHtml(loc.category || "General")}</div>
+          <div style="font-size: 14px; font-weight: 700; margin: 2px 0; color: #111827;">${escapeHtml(loc.name)}</div>
+          <div style="font-family: monospace; font-size: 12px; color: #475569;">${Number(loc.latitude).toFixed(5)}°, ${Number(loc.longitude).toFixed(5)}°</div>
+          ${hasWarn ? `<div style="font-size:11.5px;color:#b45309;margin-top:4px;">⚠ ${escapeHtml(loc.warnings.join(" "))}</div>` : ""}
+          <div style="display:flex;gap:6px;margin-top:8px;">
+            <button onclick="setAsRoutePoint('from','${escapeHtml(loc.location_id)}')" style="flex:1;padding:5px 8px;border:1px solid #cbd5e1;background:#fff;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;">Start Here</button>
+            <button onclick="setAsRoutePoint('to','${escapeHtml(loc.location_id)}')" style="flex:1;padding:5px 8px;border:none;background:#1a73e8;color:#fff;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;">Route To</button>
+          </div>
+        </div>
+      `;
+      marker.bindPopup(popup);
+      marker.bindTooltip(loc.name.split(",")[0], {
+        permanent: true,
+        direction: "right",
+        offset: [7, -9],
+        className: "place-halo",
+      });
+      marker.on("click", () => {
+        selectedLocId = loc.location_id;
+        if (showRadius) drawRadiusRing(loc);
+        renderSavedList();
+      });
+      marker.addTo(markerLayer);
+      markerMap[loc.location_id] = marker;
+    });
+
+    if (showRadius && selectedLocId) {
+      const sel = allLocations.find(l => l.location_id === selectedLocId);
+      if (sel) drawRadiusRing(sel);
+    }
+  }
+
+  function drawRadiusRing(loc) {
+    radiusLayer.clearLayers();
+    if (!loc || !useLeaflet) return;
+    L.circle([loc.latitude, loc.longitude], {
+      radius: 500000, // 500 km ring
+      color: "#60a5fa",
+      weight: 2,
+      fillColor: "#3b82f6",
+      fillOpacity: 0.12,
+      dashArray: "6, 6",
+    }).addTo(radiusLayer);
+  }
+
+  // Render Google Maps–Style Measure Distance Ruler (White Line + Tick Marks + Cumulative km Labels + Draggable ○ Nodes)
+  function renderMeasureRuler() {
+    if (!measureLayer) return;
+    measureLayer.clearLayers();
+
+    const readout = document.getElementById("measureReadout");
+    if (!measurePoints.length) {
+      readout.textContent = "Click anywhere on the map to add points";
+      return;
+    }
+
+    let cumulativeKm = 0;
+
+    // Draw segments with subtle dark casing, crisp white line, tick marks & km labels
+    for (let i = 0; i < measurePoints.length - 1; i++) {
+      const p1 = measurePoints[i];
+      const p2 = measurePoints[i + 1];
+      const segKm = haversineKm(p1.lat, p1.lng, p2.lat, p2.lng);
+
+      // Dark halo underneath for high contrast over satellite imagery
+      L.polyline([p1, p2], { color: "rgba(0,0,0,0.55)", weight: 5.5, interactive: false }).addTo(measureLayer);
+      L.polyline([p1, p2], { color: "#ffffff", weight: 2.6, interactive: false }).addTo(measureLayer);
+
+      // Choose clean ruler label step (e.g. 1 km, 5 km, 100 km, 500 km)
+      const rawStep = segKm / 5;
+      const niceSteps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2000];
+      const stepKm = niceSteps.find(s => s >= rawStep) || 2000;
+
+      // Draw crisp tick marks & distance numbers along the segment
+      if (segKm > 0.05) {
+        const tickCount = Math.min(20, Math.floor(segKm / stepKm));
+        for (let k = 1; k <= tickCount; k++) {
+          const distAtTick = k * stepKm;
+          const t = distAtTick / segKm;
+          if (t >= 0.96) continue;
+          const [lat, lng] = interpolateLatLng(p1, p2, t);
+          L.circleMarker([lat, lng], {
+            radius: 2,
+            fillColor: "#fff",
+            color: "#111827",
+            weight: 1,
+            fillOpacity: 1,
+            interactive: false,
+          }).addTo(measureLayer);
+
+          if (k % 1 === 0 && (tickCount <= 6 || k % 2 === 0)) {
+            L.marker([lat, lng], {
+              icon: L.divIcon({
+                className: "",
+                html: `<div class="ruler-label">${formatDistLabel(cumulativeKm + distAtTick)}</div>`,
+                iconAnchor: [-6, 14],
+              }),
+              interactive: false,
+            }).addTo(measureLayer);
+          }
+        }
+      }
+      cumulativeKm += segKm;
+    }
+
+    // Draw draggable white anchor circles (click to remove!)
+    measurePoints.forEach((pt, idx) => {
+      const m = L.marker(pt, {
+        draggable: true,
+        zIndexOffset: 900,
+        icon: L.divIcon({
+          className: "",
+          html: `<div class="measure-node"></div>`,
+          iconSize: [14, 14],
+          iconAnchor: [7, 7],
+        }),
+      });
+      m.bindTooltip(idx === measurePoints.length - 1 && measurePoints.length > 1
+        ? `Total: ${formatDistLabel(cumulativeKm)} — Drag to move, click to remove`
+        : "Drag to change, click to remove",
+        { direction: "top", offset: [0, -10] }
+      );
+      m.on("drag", (ev) => {
+        measurePoints[idx] = ev.target.getLatLng();
+        renderMeasureRuler();
+      });
+      m.on("click", (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        measurePoints.splice(idx, 1);
+        renderMeasureRuler();
+      });
+      m.addTo(measureLayer);
+    });
+
+    // Show final cumulative label right next to the last point
+    if (measurePoints.length > 1) {
+      const last = measurePoints[measurePoints.length - 1];
+      L.marker(last, {
+        icon: L.divIcon({
+          className: "",
+          html: `<div class="ruler-label" style="font-size:12.5px;">${formatDistLabel(cumulativeKm)}</div>`,
+          iconAnchor: [16, -8],
+        }),
+        interactive: false,
+      }).addTo(measureLayer);
+    }
+
+    const totalMi = cumulativeKm * 0.621371;
+    readout.textContent = measurePoints.length === 1
+      ? "Click another spot on the map to measure distance"
+      : `${formatDistLabel(cumulativeKm)} (${totalMi.toFixed(2)} mi) · ${measurePoints.length} points`;
+  }
+
+  // Travel mode configuration (dedicated real OpenStreetMap routing servers per mode)
+  const ROUTE_PROFILES = {
+    driving: {
+      label: "Drive",
+      icon: "🚗",
+      color: "#2d15e8",
+      badgeBg: "#2324d8",
+      dash: null,
+      endpoints: [
+        (a, b) => `https://routing.openstreetmap.de/routed-car/route/v1/driving/${a.longitude},${a.latitude};${b.longitude},${b.latitude}?overview=full&geometries=geojson`,
+        (a, b) => `https://router.project-osrm.org/route/v1/driving/${a.longitude},${a.latitude};${b.longitude},${b.latitude}?overview=full&geometries=geojson`,
+      ],
+      fallbackSpeedKmh: 55,
+      modeUnit: "drive",
+    },
+    cycling: {
+      label: "Bike",
+      icon: "🚲",
+      color: "#059669",
+      badgeBg: "#047857",
+      dash: null,
+      endpoints: [
+        (a, b) => `https://routing.openstreetmap.de/routed-bike/route/v1/driving/${a.longitude},${a.latitude};${b.longitude},${b.latitude}?overview=full&geometries=geojson`,
+      ],
+      fallbackSpeedKmh: 15,
+      modeUnit: "bike",
+    },
+    foot: {
+      label: "Walk",
+      icon: "🚶",
+      color: "#7c3aed",
+      badgeBg: "#6d28d9",
+      dash: "7, 7",
+      endpoints: [
+        (a, b) => `https://routing.openstreetmap.de/routed-foot/route/v1/driving/${a.longitude},${a.latitude};${b.longitude},${b.latitude}?overview=full&geometries=geojson`,
+      ],
+      fallbackSpeedKmh: 4.8,
+      modeUnit: "walk",
+    },
+  };
+
+  let routeRequestSeq = 0;
+
+  function formatDuration(totalSeconds) {
+    const mins = Math.max(1, Math.round(totalSeconds / 60));
+    const days = Math.floor(mins / 1440);
+    const hrs = Math.floor((mins % 1440) / 60);
+    const remMins = mins % 60;
+    if (days > 0) return `${days}d ${hrs}h ${remMins}m`;
+    if (hrs > 0) return `${hrs} hr ${remMins} min`;
+    return `${mins} min`;
+  }
+
+  async function fetchRealRoute(profileKey, fromLoc, toLoc) {
+    const cfg = ROUTE_PROFILES[profileKey] || ROUTE_PROFILES.driving;
+    for (const buildUrl of cfg.endpoints) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 9000);
+      try {
+        const res = await fetch(buildUrl(fromLoc, toLoc), { signal: controller.signal });
+        clearTimeout(timer);
+        if (!res.ok) continue;
+        const json = await res.json();
+        if (json.code === "Ok" && json.routes && json.routes.length) {
+          const r = json.routes[0];
+          return {
+            distanceKm: r.distance / 1000,
+            durationSec: r.duration,
+            coords: r.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
+            source: "OpenStreetMap Routing",
+          };
+        }
+      } catch {
+        clearTimeout(timer);
+      }
+    }
+    return null;
+  }
+
+  // Draw Accurate Walk / Bike / Drive Route + White Straight Haversine Comparison Line
+  async function drawRouteBetween(fromLoc, toLoc) {
+    if (!useLeaflet || !leafletMap || !fromLoc || !toLoc) return;
+    const reqId = ++routeRequestSeq;
+    const cfg = ROUTE_PROFILES[travelProfile] || ROUTE_PROFILES.driving;
+
+    routeLayer.clearLayers();
+    const statsBox = document.getElementById("routeStatsBox");
+    statsBox.style.display = "block";
+    statsBox.innerHTML = `${cfg.icon} Finding accurate <b>${cfg.label}</b> route...`;
+
+    const straightKm = haversineKm(fromLoc.latitude, fromLoc.longitude, toLoc.latitude, toLoc.longitude);
+
+    // Always draw crisp white Haversine straight-line ruler comparison
+    const p1 = L.latLng(fromLoc.latitude, fromLoc.longitude);
+    const p2 = L.latLng(toLoc.latitude, toLoc.longitude);
+    L.polyline([p1, p2], { color: "rgba(0,0,0,0.5)", weight: 4.5 }).addTo(routeLayer);
+    L.polyline([p1, p2], { color: "#ffffff", weight: 2.2 }).addTo(routeLayer);
+
+    // Start (white circle) & Destination (compact red pin)
+    L.marker(p1, {
+      icon: L.divIcon({ className: "", html: `<div class="measure-node"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] }),
+      zIndexOffset: 750,
+    }).bindTooltip(`Start: ${escapeHtml(fromLoc.name)}`).addTo(routeLayer);
+    L.marker(p2, {
+      icon: createPinIcon("#ea4335", 22),
+      zIndexOffset: 800,
+    }).bindTooltip(`End: ${escapeHtml(toLoc.name)}`).addTo(routeLayer);
+
+    const routeResult = await fetchRealRoute(travelProfile, fromLoc, toLoc);
+
+    // Ignore stale response if user already switched mode/points
+    if (reqId !== routeRequestSeq) return;
+
+    if (routeResult) {
+      const { distanceKm, durationSec, coords } = routeResult;
+      const timeLabel = formatDuration(durationSec);
+
+      L.polyline(coords, {
+        color: "rgba(255,255,255,0.72)",
+        weight: cfg.dash ? 7.5 : 9,
+        opacity: 0.72,
+      }).addTo(routeLayer);
+
+      const lineOpts = {
+        color: cfg.color,
+        weight: cfg.dash ? 4.5 : 5.5,
+        opacity: 0.96,
+      };
+      if (cfg.dash) lineOpts.dashArray = cfg.dash;
+      L.polyline(coords, lineOpts).addTo(routeLayer);
+
+      const mid = coords[Math.floor(coords.length / 2)];
+      L.marker(mid, {
+        icon: L.divIcon({
+          className: "",
+          html: `<div class="route-callout" style="background:${cfg.badgeBg};">${cfg.icon} ${cfg.label} · ${timeLabel}<small>${distanceKm.toFixed(2)} km route</small></div>`,
+          iconAnchor: [52, 22],
+        }),
+        zIndexOffset: 850,
+      }).addTo(routeLayer);
+
+      statsBox.innerHTML = `
+        <div class="big" style="color:${cfg.badgeBg};">${cfg.icon} ${cfg.label}: ${timeLabel} · ${distanceKm.toFixed(2)} km</div>
+        <div style="margin-top:3px;color:#334155;">Straight-line Haversine: <b class="mono">${straightKm.toFixed(2)} km</b> (white line)</div>
+        <div style="margin-top:2px;font-size:11px;color:#64748b;">Source: Dedicated OSM ${cfg.label.toLowerCase()} routing engine</div>
+      `;
+      leafletMap.fitBounds(L.latLngBounds(coords).pad(0.22));
+    } else {
+      const estSeconds = (straightKm / cfg.fallbackSpeedKmh) * 3600;
+      const estLabel = formatDuration(estSeconds);
+      const mid = [(p1.lat + p2.lat) / 2, (p1.lng + p2.lng) / 2];
+      L.marker(mid, {
+        icon: L.divIcon({
+          className: "",
+          html: `<div class="route-callout" style="background:${cfg.badgeBg};">${cfg.icon} ~${estLabel} (est.)<small>${straightKm.toFixed(2)} km straight</small></div>`,
+          iconAnchor: [54, 22],
+        }),
+        zIndexOffset: 850,
+      }).addTo(routeLayer);
+
+      statsBox.innerHTML = `
+        <div class="big" style="color:${cfg.badgeBg};">${cfg.icon} ${straightKm.toFixed(2)} km (~${estLabel} est.)</div>
+        <div style="margin-top:3px;color:#334155;">Direct Haversine line shown (${cfg.label.toLowerCase()} path unavailable offline or across ocean).</div>
+      `;
+      leafletMap.fitBounds(L.latLngBounds([p1, p2]).pad(0.28));
+    }
+  }
+
+  window.setAsRoutePoint = function(side, id) {
+    document.getElementById("routePlannerPanel").style.display = "block";
+    document.getElementById("toggleRouteBtn").classList.add("active");
+    if (side === "from") document.getElementById("routeFromSelect").value = id;
+    else document.getElementById("routeToSelect").value = id;
+    const f = allLocations.find(l => l.location_id === document.getElementById("routeFromSelect").value);
+    const t = allLocations.find(l => l.location_id === document.getElementById("routeToSelect").value);
+    if (f && t && f.location_id !== t.location_id) drawRouteBetween(f, t);
+  };
+
+  function populateDropdowns() {
+    const opts = allLocations.map(l => `<option value="${escapeHtml(l.location_id)}">${escapeHtml(l.location_id)} — ${escapeHtml(l.name)}</option>`).join("");
+    const fromSel = document.getElementById("routeFromSelect");
+    const toSel = document.getElementById("routeToSelect");
+    const prevFrom = fromSel.value, prevTo = toSel.value;
+    fromSel.innerHTML = opts;
+    toSel.innerHTML = opts;
+    if (allLocations.length >= 2) {
+      fromSel.value = allLocations.some(l => l.location_id === prevFrom) ? prevFrom : allLocations[0].location_id;
+      toSel.value = allLocations.some(l => l.location_id === prevTo) ? prevTo : allLocations[1].location_id;
+    }
+  }
+
+  function renderSavedList() {
+    const list = getFilteredLocations();
+    document.getElementById("mapPtCount").textContent = list.length;
+    const wrap = document.getElementById("savedListWrap");
+    if (!list.length) {
+      wrap.innerHTML = `<div class="empty-state" style="padding: 16px;">No locations match this filter.</div>`;
+      return;
+    }
+    wrap.innerHTML = list.map(l => {
+      const hasWarn = (l.warnings || []).length > 0;
+      const sel = l.location_id === selectedLocId;
+      return `
+        <div class="gmap-saved-row ${sel ? "selected" : ""}" onclick="focusLocation('${escapeHtml(l.location_id)}')">
+          <div class="gmap-row-icon ${hasWarn ? "warn" : "valid"}">${hasWarn ? "!" : "●"}</div>
+          <div class="gmap-row-text">
+            <div class="gmap-row-title">${escapeHtml(l.name)}</div>
+            <div class="gmap-row-sub">${escapeHtml(l.location_id)} · ${Number(l.latitude).toFixed(4)}°, ${Number(l.longitude).toFixed(4)}°</div>
+          </div>
+          <span class="gmap-row-action">Go</span>
+        </div>
+      `;
+    }).join("");
+  }
+
+  window.focusLocation = function(id) {
+    const loc = allLocations.find(l => l.location_id === id);
+    if (!loc) return;
+    selectedLocId = id;
+    renderSavedList();
+    if (useLeaflet && leafletMap) {
+      leafletMap.setView([loc.latitude, loc.longitude], Math.max(leafletMap.getZoom(), 11), { animate: true });
+      renderMarkers();
+      setTimeout(() => markerMap[id]?.openPopup(), 250);
+    } else {
+      drawOfflineCanvas();
+    }
+  };
+
+  // Search saved locations OR raw "lat, lng" OR Nominatim online search
+  async function runSearch() {
+    const q = document.getElementById("mapSearchInput").value.trim();
+    const box = document.getElementById("searchResults");
+    if (!q) { box.classList.remove("open"); return; }
+
+    // 1. Check if user typed coordinates directly like "17.3850, 78.4867"
+    const coordMatch = q.match(/^([+-]?\d+(\.\d+)?)\s*,\s*([+-]?\d+(\.\d+)?)$/);
+    if (coordMatch) {
+      const lat = parseFloat(coordMatch[1]), lng = parseFloat(coordMatch[3]);
+      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+        box.classList.remove("open");
+        if (useLeaflet && leafletMap) {
+          leafletMap.setView([lat, lng], 14);
+          L.popup().setLatLng([lat, lng]).setContent(`<b>Valid Coordinate</b><br><span class="mono">${lat.toFixed(5)}, ${lng.toFixed(5)}</span>`).openOn(leafletMap);
+        }
+        showToast(`Jumped to ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+        return;
+      } else {
+        showToast("Invalid coordinates! Lat must be -90..90 and Lng -180..180.", "error");
+        return;
+      }
+    }
+
+    // 2. Match local validated records first
+    const matches = allLocations.filter(l =>
+      l.name.toLowerCase().includes(q.toLowerCase()) ||
+      l.location_id.toLowerCase().includes(q.toLowerCase()) ||
+      (l.category || "").toLowerCase().includes(q.toLowerCase())
+    );
+    let html = matches.map(l => `
+      <div class="gmap-saved-row" onclick="focusLocation('${escapeHtml(l.location_id)}');document.getElementById('searchResults').classList.remove('open');">
+        <div class="gmap-row-icon valid">📍</div>
+        <div class="gmap-row-text">
+          <div class="gmap-row-title">${escapeHtml(l.name)}</div>
+          <div class="gmap-row-sub">Saved · ${Number(l.latitude).toFixed(4)}°, ${Number(l.longitude).toFixed(4)}°</div>
+        </div>
+      </div>
+    `).join("");
+
+    // 3. Also query OpenStreetMap Nominatim for real-world places when online
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=4&q=${encodeURIComponent(q)}`);
+      if (res.ok) {
+        const places = await res.json();
+        html += places.map(p => `
+          <div class="gmap-saved-row" onclick="jumpToExternal(${p.lat}, ${p.lon}, '${escapeHtml(p.display_name.replace(/'/g, ""))}')">
+            <div class="gmap-row-icon">🔎</div>
+            <div class="gmap-row-text">
+              <div class="gmap-row-title">${escapeHtml(p.display_name.split(",")[0])}</div>
+              <div class="gmap-row-sub">${escapeHtml(p.display_name)}</div>
+            </div>
+          </div>
+        `).join("");
+      }
+    } catch { /* Offline */ }
+
+    box.innerHTML = html || `<div class="empty-state" style="padding:12px;">No matching places found.</div>`;
+    box.classList.add("open");
+  }
+
+  window.jumpToExternal = function(lat, lng, label) {
+    document.getElementById("searchResults").classList.remove("open");
+    if (useLeaflet && leafletMap) {
+      leafletMap.setView([lat, lng], 14);
+      L.marker([lat, lng], { icon: createPinIcon("#ea4335", 20) })
+        .addTo(routeLayer)
+        .bindPopup(`<b>${escapeHtml(label)}</b><br><span class="mono">${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}</span>`)
+        .openPopup();
+    }
+  };
+
+  function toggleMeasureMode(forceState) {
+    measureMode = typeof forceState === "boolean" ? forceState : !measureMode;
+    document.getElementById("measureBar").classList.toggle("open", measureMode);
+    document.getElementById("chipMeasureToggle").classList.toggle("ruler-active", measureMode);
+    document.getElementById("toggleMeasureBtn").textContent = measureMode ? "✓ Measuring (Click Map)" : "📏 Measure Distance";
+    if (leafletMap) leafletMap.getContainer().style.cursor = measureMode ? "crosshair" : "";
+    if (measureMode) showToast("Ruler Mode ON — click map to add points, drag to move, click node to remove.");
+  }
+
+  function fitAll() {
+    const pts = getFilteredLocations();
+    if (useLeaflet && leafletMap && pts.length) {
+      leafletMap.fitBounds(L.latLngBounds(pts.map(l => [l.latitude, l.longitude])).pad(0.18));
+    } else {
+      canvasZoom = 1; canvasPanX = 0; canvasPanY = 0;
+      drawOfflineCanvas();
+    }
+  }
+
+  // Offline Canvas Fallback Renderer (if CDN blocked)
+  function drawOfflineCanvas() {
+    const canvas = document.getElementById("offlineCanvas");
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(300, rect.width * dpr);
+    canvas.height = Math.max(300, rect.height * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = rect.width, h = rect.height;
+    ctx.fillStyle = "#162436";
+    ctx.fillRect(0, 0, w, h);
+
+    const cx = w / 2, cy = h / 2;
+    const project = (lat, lng) => [
+      cx + (((Number(lng) + 180) / 360) * w - cx) * canvasZoom + canvasPanX,
+      cy + (((90 - Number(lat)) / 180) * h - cy) * canvasZoom + canvasPanY,
+    ];
+
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    for (let lng = -180; lng <= 180; lng += 30) {
+      const [x1, y1] = project(90, lng), [x2, y2] = project(-90, lng);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    for (let lat = -90; lat <= 90; lat += 30) {
+      const [x1, y1] = project(lat, -180), [x2, y2] = project(lat, 180);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+
+    projectedPoints = [];
+    getFilteredLocations().forEach(loc => {
+      const [x, y] = project(loc.latitude, loc.longitude);
+    ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = loc.location_id === selectedLocId ? "#ea4335" : "#10b981";
+      ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "700 11px sans-serif";
+      ctx.fillText(loc.location_id, x + 9, y + 4);
+      projectedPoints.push({ x, y, r: 12, loc });
+    });
+  }
+
+  // Event Wiring
+  document.getElementById("searchGoBtn").addEventListener("click", runSearch);
+  document.getElementById("mapSearchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); });
+  document.getElementById("toggleRouteBtn").addEventListener("click", () => {
+    const p = document.getElementById("routePlannerPanel");
+    const open = p.style.display === "none";
+    p.style.display = open ? "block" : "none";
+    document.getElementById("toggleRouteBtn").classList.toggle("active", open);
+  });
+  document.getElementById("collapsePanelBtn").addEventListener("click", () => {
+    panelCollapsed = !panelCollapsed;
+    document.getElementById("savedPanelBody").style.display = panelCollapsed ? "none" : "block";
+    document.getElementById("quickToolsCard").style.display = panelCollapsed ? "none" : "flex";
+  });
+  document.querySelectorAll(".gmap-travel-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".gmap-travel-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      travelProfile = btn.dataset.profile;
+      const f = allLocations.find(l => l.location_id === document.getElementById("routeFromSelect").value);
+      const t = allLocations.find(l => l.location_id === document.getElementById("routeToSelect").value);
+      if (f && t && routeLayer.getLayers().length) drawRouteBetween(f, t);
+    });
+  });
+  document.getElementById("drawRouteBtn").addEventListener("click", () => {
+    const f = allLocations.find(l => l.location_id === document.getElementById("routeFromSelect").value);
+    const t = allLocations.find(l => l.location_id === document.getElementById("routeToSelect").value);
+    if (!f || !t || f.location_id === t.location_id) { showToast("Choose two different locations.", "warn"); return; }
+    drawRouteBetween(f, t);
+  });
+  document.getElementById("clearRouteBtn").addEventListener("click", () => {
+    routeLayer?.clearLayers();
+    document.getElementById("routeStatsBox").style.display = "none";
+  });
+  document.getElementById("toggleMeasureBtn").addEventListener("click", () => toggleMeasureMode());
+  document.getElementById("chipMeasureToggle").addEventListener("click", () => toggleMeasureMode());
+  document.getElementById("undoMeasureBtn").addEventListener("click", () => {
+    measurePoints.pop();
+    renderMeasureRuler();
+  });
+  document.getElementById("clearMeasureBtn").addEventListener("click", () => {
+    measurePoints = [];
+    renderMeasureRuler();
+  });
+  document.getElementById("chipRadiusToggle").addEventListener("click", (e) => {
+    showRadius = !showRadius;
+    e.currentTarget.classList.toggle("active", showRadius);
+    if (!showRadius) radiusLayer?.clearLayers();
+    else renderMarkers();
+  });
+  document.querySelectorAll("#categoryChips .gmap-chip[data-cat]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#categoryChips .gmap-chip[data-cat]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeCategory = btn.dataset.cat;
+      renderSavedList();
+      renderMarkers();
+      fitAll();
+    });
+  });
+  document.getElementById("layersToggleBtn").addEventListener("click", () => {
+    document.getElementById("layersMenu").classList.toggle("open");
+  });
+  document.querySelectorAll(".layer-option").forEach(btn => {
+    btn.addEventListener("click", () => {
+      applyTileLayer(btn.dataset.layer);
+      document.getElementById("layersMenu").classList.remove("open");
+      renderMarkers();
+    });
+  });
+  document.getElementById("zoomInFab").addEventListener("click", () => {
+    if (useLeaflet && leafletMap) leafletMap.zoomIn(); else { canvasZoom = Math.min(8, canvasZoom * 1.25); drawOfflineCanvas(); }
+  });
+  document.getElementById("zoomOutFab").addEventListener("click", () => {
+    if (useLeaflet && leafletMap) leafletMap.zoomOut(); else { canvasZoom = Math.max(0.7, canvasZoom * 0.8); drawOfflineCanvas(); }
+  });
+  document.getElementById("fitAllFab").addEventListener("click", fitAll);
+
+  // Offline canvas pan/zoom
+  const cv = document.getElementById("offlineCanvas");
+  cv.addEventListener("mousedown", e => { isDragging = true; dragStart = { x: e.clientX - canvasPanX, y: e.clientY - canvasPanY }; });
+  window.addEventListener("mousemove", e => { if (!isDragging) return; canvasPanX = e.clientX - dragStart.x; canvasPanY = e.clientY - dragStart.y; drawOfflineCanvas(); });
+  window.addEventListener("mouseup", () => { isDragging = false; });
+
+  // Download standalone Satellite HTML Map
+  document.getElementById("downloadMapHtmlBtn").addEventListener("click", () => {
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>CC0506 Satellite Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>html,body,#m{height:100%;margin:0;font-family:sans-serif;}</style></head>
+<body><div id="m"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"><\/script>
+<script>const pts=${JSON.stringify(allLocations)};const m=L.map('m').setView([20.6,78.9],5);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}').addTo(m);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}').addTo(m);
+pts.forEach(p=>L.marker([p.latitude,p.longitude]).bindPopup('<b>'+p.location_id+'</b><br>'+p.name+'<br>'+p.latitude+', '+p.longitude).addTo(m));
+if(pts.length)m.fitBounds(L.latLngBounds(pts.map(p=>[p.latitude,p.longitude])).pad(0.2));<\/script></body></html>`;
+    const blob = new Blob([html], { type: "text/html" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "cc0506_satellite_map.html";
+    a.click();
+    showToast("Downloaded standalone satellite HTML map.");
+  });
+
+  async function loadMapData() {
+    try {
+      const { data } = await fetchJson("/api/locations");
+      allLocations = data.locations || [];
+      if (!selectedLocId && allLocations.length) selectedLocId = allLocations[0].location_id;
+      populateDropdowns();
+      renderSavedList();
+      applyTileLayer(currentLayerMode);
+      renderMarkers();
+      setTimeout(fitAll, 200);
+    } catch (err) {
+      showToast("Failed to load locations: " + err.message, "error");
+    }
+  }
+
+  window.onSampleReloaded = loadMapData;
+  window.addEventListener("resize", () => { if (!useLeaflet) drawOfflineCanvas(); });
+  loadMapData();
+</script>
+{% endblock %}

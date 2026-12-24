@@ -1,0 +1,503 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Overview{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+<style>
+  .cov-wrap {
+    position: relative;
+    width: 100%;
+    height: 300px;
+    border-radius: 9px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: #07101d;
+  }
+  html[data-theme="light"] .cov-wrap {
+    background: #dce8f3;
+  }
+  #dashLeafletMap {
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    background: #07101d;
+  }
+  /* Sleek dark styling for free OpenStreetMap tiles in Dark mode (zero API key) */
+  #dashLeafletMap.osm-dark .leaflet-tile-pane {
+    filter: brightness(0.76) invert(0.92) hue-rotate(185deg) saturate(0.60) contrast(1.08);
+  }
+  html[data-theme="light"] #dashLeafletMap { background: #dce8f3; }
+  #dashFallbackCanvas {
+    width: 100%;
+    height: 100%;
+    display: none;
+  }
+  .cov-wrap .leaflet-control-attribution {
+    font-size: 9px !important;
+    padding: 1px 5px !important;
+    background: rgba(6, 10, 16, 0.68) !important;
+    color: #94a3b8 !important;
+    border-radius: 4px 0 0 0;
+  }
+  .cov-wrap .leaflet-control-attribution a { color: #cbd5e1 !important; }
+  html[data-theme="light"] .cov-wrap .leaflet-control-attribution {
+    background: rgba(255, 255, 255, 0.80) !important;
+    color: #475569 !important;
+  }
+  html[data-theme="light"] .cov-wrap .leaflet-control-attribution a { color: #0f172a !important; }
+  .cov-wrap .leaflet-control-zoom a {
+    background: rgba(10, 14, 21, 0.82) !important;
+    color: #f8fafc !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    width: 26px !important;
+    height: 26px !important;
+    line-height: 26px !important;
+    font-size: 14px !important;
+  }
+  .cov-wrap .leaflet-control-zoom a:hover { background: rgba(25, 34, 48, 0.92) !important; }
+  html[data-theme="light"] .cov-wrap .leaflet-control-zoom a {
+    background: rgba(255, 255, 255, 0.92) !important;
+    color: #0f172a !important;
+    border-color: rgba(15, 23, 42, 0.16) !important;
+  }
+  .cov-mode-tabs {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border);
+  }
+  .cov-mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 9px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .cov-mode-btn.active {
+    background: rgba(255, 255, 255, 0.16);
+    color: var(--text);
+  }
+  html[data-theme="light"] .cov-mode-tabs { background: rgba(15, 23, 42, 0.05); }
+  html[data-theme="light"] .cov-mode-btn.active { background: #ffffff; color: #0f172a; box-shadow: 0 1px 3px rgba(15,23,42,0.10); }
+
+  .dash-pin-label {
+    background: rgba(6, 10, 16, 0.78) !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    color: #f8fafc !important;
+    font-family: "Inter", sans-serif !important;
+    font-size: 10px !important;
+    font-weight: 600 !important;
+    padding: 1px 6px !important;
+    border-radius: 4px !important;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45) !important;
+  }
+  .dash-pin-label::before { display: none !important; }
+  html[data-theme="light"] .dash-pin-label {
+    background: rgba(255, 255, 255, 0.92) !important;
+    border-color: rgba(15, 23, 42, 0.16) !important;
+    color: #0f172a !important;
+  }
+
+  .cov-legend {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    z-index: 500;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(6, 10, 16, 0.76);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 10px;
+    color: #e2e8f0;
+    backdrop-filter: blur(8px);
+    pointer-events: none;
+  }
+  html[data-theme="light"] .cov-legend {
+    background: rgba(255, 255, 255, 0.88);
+    border-color: rgba(15, 23, 42, 0.12);
+    color: #334155;
+  }
+  .cov-legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .cov-swatch { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .cov-swatch.line { width: 11px; height: 2px; border-radius: 2px; background: #e5b87a; }
+</style>
+{% endblock %}
+
+{% block content %}
+{% include "_login_intro.html" %}
+<!-- KPI Row -->
+<div class="grid grid-4">
+  <div class="stat-card valid">
+    <div class="stat-label">Valid Locations</div>
+    <div class="stat-value" id="kpiValid">0</div>
+    <div class="stat-meta" id="kpiWarnings">0 warnings to review</div>
+  </div>
+  <div class="stat-card invalid">
+    <div class="stat-label">Flagged Invalid</div>
+    <div class="stat-value" id="kpiInvalid">0</div>
+    <div class="stat-meta">Blocked from storage &amp; map</div>
+  </div>
+  <div class="stat-card accent">
+    <div class="stat-label">Computed Distances</div>
+    <div class="stat-value" id="kpiDistances">0</div>
+    <div class="stat-meta" id="kpiMaxDist">Max: 0 km</div>
+  </div>
+  <div class="stat-card warn">
+    <div class="stat-label">Data Quality Rate</div>
+    <div class="stat-value" id="kpiRate">0%</div>
+    <div class="stat-meta" id="kpiRuns">0 validation run(s)</div>
+  </div>
+</div>
+
+<!-- Main Two-Column Preview -->
+<div class="grid grid-2 mt-3">
+  <!-- Real Interactive Satellite / World Map -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Location Coverage</div>
+        <div class="card-subtitle">Real interactive map · drag, zoom &amp; click any pin</div>
+      </div>
+      <div class="flex-row" style="gap: 8px;">
+        <div class="cov-mode-tabs" id="covLayerTabs">
+          <button type="button" class="cov-mode-btn active" data-dash-layer="satellite">Satellite</button>
+          <button type="button" class="cov-mode-btn" data-dash-layer="map">Map</button>
+        </div>
+        <a href="/map" class="btn btn-primary btn-sm">Open Map</a>
+      </div>
+    </div>
+    <div class="card-body" style="padding: 12px;">
+      <div class="cov-wrap">
+        <div id="dashLeafletMap"></div>
+        <canvas id="dashFallbackCanvas"></canvas>
+        <div class="cov-legend">
+          <span><i class="cov-swatch" style="background:#4ade80;"></i> Valid</span>
+          <span><i class="cov-swatch" style="background:#e5b87a;"></i> Warning</span>
+          <span><i class="cov-swatch line"></i> Route</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recent Distance Results -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Longest Routes</div>
+        <div class="card-subtitle">Top great-circle distances</div>
+      </div>
+      <a href="/distances" class="btn btn-outline btn-sm">View All</a>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Route Pair</th>
+            <th>Distance</th>
+            <th>Bearing</th>
+          </tr>
+        </thead>
+        <tbody id="topDistancesBody">
+          <tr><td colspan="3" class="empty-state">Loading distances...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Flagged Invalid Entries + Recent Runs -->
+<div class="grid grid-2 mt-3">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Flagged Entries</div>
+        <div class="card-subtitle">Invalid coordinates excluded from the map</div>
+      </div>
+      <a href="/validate" class="btn btn-outline btn-sm">Review</a>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID / Name</th>
+            <th>Raw Coords</th>
+            <th>Reason</th>
+          </tr>
+        </thead>
+        <tbody id="flaggedBody">
+          <tr><td colspan="3" class="empty-state">No invalid entries flagged.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Recent Validation Runs</div>
+        <div class="card-subtitle">Latest import &amp; verification activity</div>
+      </div>
+      <a href="/records" class="btn btn-outline btn-sm">Records</a>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Run ID</th>
+            <th>Source</th>
+            <th>Result</th>
+            <th>Rate</th>
+          </tr>
+        </thead>
+        <tbody id="runsBody">
+          <tr><td colspan="4" class="empty-state">No validation runs yet.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+  let dashMap = null;
+  let dashTiles = null;
+  let dashOverlay = null;
+  let dashLayerMode = "satellite";
+  let lastLocs = [];
+  let lastDists = [];
+
+  function curvedPoints(lat1, lng1, lat2, lng2, steps = 32) {
+    const pts = [];
+    const dLng = Math.abs(lng2 - lng1);
+    const lift = Math.min(18, dLng * 0.14);
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const lat = lat1 + (lat2 - lat1) * t + Math.sin(t * Math.PI) * lift;
+      const lng = lng1 + (lng2 - lng1) * t;
+      pts.push([Math.max(-85, Math.min(85, lat)), lng]);
+    }
+    return pts;
+  }
+
+  function applyDashTiles(mode) {
+    dashLayerMode = mode;
+    if (!dashMap || !dashTiles) return;
+    dashTiles.clearLayers();
+    const mapEl = document.getElementById("dashLeafletMap");
+    const isLight = document.documentElement.getAttribute("data-theme") === "light";
+
+    if (mode === "satellite") {
+      mapEl.classList.remove("osm-dark");
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+        attribution: "Imagery &copy; Esri",
+        maxZoom: 18,
+      }).addTo(dashTiles);
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 18,
+        opacity: 0.80,
+      }).addTo(dashTiles);
+    } else {
+      // Free OpenStreetMap tiles — zero API key required!
+      mapEl.classList.toggle("osm-dark", !isLight);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 19,
+      }).addTo(dashTiles);
+    }
+  }
+
+  function renderDashMap(locations, distances) {
+    lastLocs = locations || [];
+    lastDists = distances || [];
+
+    if (typeof window.L === "undefined") {
+      document.getElementById("dashLeafletMap").style.display = "none";
+      const cv = document.getElementById("dashFallbackCanvas");
+      cv.style.display = "block";
+      drawOfflineFallback(cv, lastLocs, lastDists);
+      return;
+    }
+
+    if (!dashMap) {
+      dashMap = L.map("dashLeafletMap", {
+        worldCopyJump: true,
+        zoomControl: true,
+        scrollWheelZoom: true,
+      }).setView([20.5, 78.9], 4);
+      dashTiles = L.layerGroup().addTo(dashMap);
+      dashOverlay = L.layerGroup().addTo(dashMap);
+      applyDashTiles(dashLayerMode);
+    }
+
+    dashOverlay.clearLayers();
+
+    // Draw smooth golden great-circle arcs for longest routes
+    lastDists.slice(0, 8).forEach(d => {
+      const arc = curvedPoints(Number(d.from_lat), Number(d.from_lng), Number(d.to_lat), Number(d.to_lng));
+      L.polyline(arc, {
+        color: "#e5b87a",
+        weight: 1.6,
+        opacity: 0.72,
+        dashArray: "4, 4",
+        interactive: false,
+      }).addTo(dashOverlay);
+    });
+
+    lastLocs.forEach(loc => {
+      const lat = Number(loc.latitude), lng = Number(loc.longitude);
+      if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+      const hasWarn = (loc.warnings || []).length > 0;
+      const fill = hasWarn ? "#e5b87a" : "#4ade80";
+
+      const m = L.circleMarker([lat, lng], {
+        radius: 6,
+        fillColor: fill,
+        color: "#090d14",
+        weight: 1.5,
+        fillOpacity: 0.96,
+      });
+      m.bindTooltip(escapeHtml(loc.name.split(",")[0]), {
+        direction: "top",
+        offset: [0, -6],
+        className: "dash-pin-label",
+      });
+      m.bindPopup(`
+        <div style="font-family:Inter,sans-serif;min-width:170px;color:#0f172a;">
+          <div style="font-size:10.5px;font-weight:700;color:${hasWarn ? "#b45309" : "#059669"};">${escapeHtml(loc.location_id)} · ${escapeHtml(loc.category || "General")}</div>
+          <div style="font-size:13px;font-weight:600;margin:2px 0;">${escapeHtml(loc.name)}</div>
+          <div style="font-family:monospace;font-size:11px;color:#475569;">${lat.toFixed(4)}°, ${lng.toFixed(4)}°</div>
+          ${hasWarn ? `<div style="font-size:11px;color:#b45309;margin-top:4px;">⚠ ${escapeHtml(loc.warnings.join(" "))}</div>` : ""}
+        </div>
+      `);
+      m.addTo(dashOverlay);
+    });
+
+    // Keep clean zoomed view centered on the main cluster (India/Asia) without polar zoom-out distortion
+    dashMap.setView([20.5, 78.9], 4);
+    setTimeout(() => dashMap?.invalidateSize(), 180);
+  }
+
+  function drawOfflineFallback(canvas, locs, dists) {
+    const r = canvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(300, r.width * dpr);
+    canvas.height = Math.max(200, r.height * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = r.width, h = r.height;
+    ctx.fillStyle = "#081220";
+    ctx.fillRect(0, 0, w, h);
+    const proj = (la, ln) => [((Number(ln) + 180) / 360) * w, ((90 - Number(la)) / 180) * h];
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    for (let ln = -120; ln <= 120; ln += 60) { const [x] = proj(0, ln); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    for (let la = -60; la <= 60; la += 30) { const [, y] = proj(la, 0); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+    dists.slice(0, 8).forEach(d => {
+      const [x1, y1] = proj(d.from_lat, d.from_lng), [x2, y2] = proj(d.to_lat, d.to_lng);
+      ctx.strokeStyle = "rgba(229,184,122,0.65)"; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    });
+    locs.forEach(l => {
+      const [x, y] = proj(l.latitude, l.longitude);
+      ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = (l.warnings || []).length ? "#e5b87a" : "#4ade80";
+      ctx.fill();
+    });
+  }
+
+  // Layer switch buttons (Satellite vs Clean Map)
+  document.querySelectorAll("[data-dash-layer]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-dash-layer]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      applyDashTiles(btn.dataset.dashLayer);
+    });
+  });
+
+  // Update clean map basemap when user toggles Dark / Bright theme
+  new MutationObserver(() => {
+    if (dashLayerMode === "map") applyDashTiles("map");
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  async function loadDashboard() {
+    try {
+      const { data } = await fetchJson("/api/dashboard");
+      const s = data.summary;
+      document.getElementById("kpiValid").textContent = s.valid_locations;
+      document.getElementById("kpiWarnings").textContent = `${s.warning_locations} warning note(s) (e.g. Null Island)`;
+      document.getElementById("kpiInvalid").textContent = s.flagged_invalid;
+      document.getElementById("kpiDistances").textContent = s.computed_distances;
+      document.getElementById("kpiMaxDist").textContent = `Max: ${fmtNum(s.max_distance_km)} km`;
+      document.getElementById("kpiRate").textContent = `${s.pass_rate}%`;
+      document.getElementById("kpiRuns").textContent = `${s.validation_runs} pipeline run(s) recorded`;
+
+      renderDashMap(data.locations, data.top_distances);
+
+      const distBody = document.getElementById("topDistancesBody");
+      if (!data.top_distances.length) {
+        distBody.innerHTML = `<tr><td colspan="3" class="empty-state">No distances calculated yet.</td></tr>`;
+      } else {
+        distBody.innerHTML = data.top_distances.map(d => `
+          <tr>
+            <td>
+              <div style="font-weight: 600;">${escapeHtml(d.from_id)} → ${escapeHtml(d.to_id)}</div>
+              <div style="font-size: 11.5px; color: var(--text-muted);">${escapeHtml(d.from_name)} to ${escapeHtml(d.to_name)}</div>
+            </td>
+            <td class="mono" style="font-weight: 600;">${fmtNum(d.distance_km)} km</td>
+            <td><span class="badge badge-info">${escapeHtml(d.compass_direction)} · ${d.bearing_deg}°</span></td>
+          </tr>
+        `).join("");
+      }
+
+      const flagBody = document.getElementById("flaggedBody");
+      if (!data.flagged_records.length) {
+        flagBody.innerHTML = `<tr><td colspan="3" class="empty-state">All entries passed validation!</td></tr>`;
+      } else {
+        flagBody.innerHTML = data.flagged_records.slice(0, 6).map(r => `
+          <tr>
+            <td>
+              <div class="mono" style="font-weight: 600; color: var(--invalid);">${escapeHtml(r.location_id)}</div>
+              <div style="font-size: 12px; color: var(--text-secondary);">${escapeHtml(r.name)}</div>
+            </td>
+            <td class="mono">${escapeHtml(r.latitude === "" ? "(blank)" : r.latitude)}, ${escapeHtml(r.longitude === "" ? "(blank)" : r.longitude)}</td>
+            <td style="font-size: 12px; color: var(--invalid);">${escapeHtml((r.errors || [])[0] || "Invalid")}</td>
+          </tr>
+        `).join("");
+      }
+
+      const runsBody = document.getElementById("runsBody");
+      if (!data.recent_runs.length) {
+        runsBody.innerHTML = `<tr><td colspan="4" class="empty-state">No runs recorded yet.</td></tr>`;
+      } else {
+        runsBody.innerHTML = data.recent_runs.map(r => `
+          <tr>
+            <td class="mono">${escapeHtml(r.run_id)}</td>
+            <td>${escapeHtml(r.source)}</td>
+            <td>
+              <span class="badge badge-valid">${r.valid_count} OK</span>
+              <span class="badge badge-invalid">${r.invalid_count} Bad</span>
+            </td>
+            <td class="mono" style="font-weight: 600;">${r.validation_rate}%</td>
+          </tr>
+        `).join("");
+      }
+    } catch (err) {
+      showToast("Failed to load dashboard: " + err.message, "error");
+    }
+  }
+
+  window.onSampleReloaded = loadDashboard;
+  loadDashboard();
+</script>
+{% endblock %}

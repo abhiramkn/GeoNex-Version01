@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+
+# Environment & Secrets (NEVER commit real AWS keys or SECRET_KEY)
+.env
+.env.local
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Existing unrelated nested folder
+crowdconnect/
+node_modules/

@@ -1,0 +1,293 @@
+{% extends "base.html" %}
+{% block title %}Distance Engine{% endblock %}
+{% block page_title %}Haversine Distance Calculation Engine{% endblock %}
+
+{% block content %}
+<!-- Control Panel -->
+<div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Distance Calculator</div>
+        <div class="card-subtitle">Compute great-circle distance, bearing, and midpoint between valid locations</div>
+      </div>
+      <a href="/api/export/csv?type=distances" class="btn btn-outline btn-sm">Export CSV</a>
+    </div>
+  <div class="card-body">
+    <div class="form-grid" style="grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end;">
+      <div class="field">
+        <label for="calcMode">Calculation Mode</label>
+        <select class="select" id="calcMode">
+          <option value="reference">Reference-Point (1 → All)</option>
+          <option value="pairwise">Pairwise (All Unique Pairs)</option>
+        </select>
+      </div>
+      <div class="field" id="refSelectWrap">
+        <label for="refSelect">Reference Location</label>
+        <select class="select" id="refSelect"></select>
+      </div>
+      <div class="field">
+        <label for="thresholdKm">SNS Alert Threshold (km)</label>
+        <input class="input mono" id="thresholdKm" type="number" min="0" step="100" value="5000" />
+      </div>
+      <div class="field">
+        <button class="btn btn-primary" id="computeBtn" style="width: 100%; height: 40px;">Compute &amp; Save</button>
+      </div>
+    </div>
+    <div class="flex-row mt-2" style="font-size: 12.5px; color: var(--text-secondary);">
+      <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+        <input type="checkbox" id="saveToggle" checked /> Save computed results to DynamoDB / Store
+      </label>
+      <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+        <input type="checkbox" id="snsThresholdToggle" checked /> Send alert if distance exceeds threshold
+      </label>
+    </div>
+  </div>
+</div>
+
+<!-- Stats Strip -->
+<div class="grid grid-4 mt-3">
+  <div class="stat-card accent">
+    <div class="stat-label">Computed Pairs</div>
+    <div class="stat-value" id="stCount">0</div>
+    <div class="stat-meta">Stored distance records</div>
+  </div>
+  <div class="stat-card valid">
+    <div class="stat-label">Shortest Distance</div>
+    <div class="stat-value" id="stMin">0</div>
+    <div class="stat-meta">km (nearest pair)</div>
+  </div>
+  <div class="stat-card invalid">
+    <div class="stat-label">Longest Distance</div>
+    <div class="stat-value" id="stMax">0</div>
+    <div class="stat-meta">km (farthest pair)</div>
+  </div>
+  <div class="stat-card warn">
+    <div class="stat-label">Average Distance</div>
+    <div class="stat-value" id="stAvg">0</div>
+    <div class="stat-meta" id="stExceed">0 exceeding threshold</div>
+  </div>
+</div>
+
+<div id="snsAlertBanner" class="mt-2" style="display: none;"></div>
+
+<!-- Computed Table -->
+<div class="card mt-3">
+  <div class="card-header">
+    <div>
+      <div class="card-title">Computed Distance Records</div>
+      <div class="card-subtitle">Sorted by distance · Unit toggle updates display immediately</div>
+    </div>
+    <div class="flex-row">
+      <div class="tabs" id="unitTabs">
+        <button class="tab-btn active" data-unit="km">km</button>
+        <button class="tab-btn" data-unit="mi">miles</button>
+        <button class="tab-btn" data-unit="nm">nautical mi</button>
+      </div>
+      <input class="input" id="distSearch" placeholder="Filter by location..." style="width: 190px; padding: 6px 10px;" />
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>From</th>
+          <th>To</th>
+          <th>Distance</th>
+          <th>Bearing</th>
+          <th>Midpoint (Lat, Lng)</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="distTableBody">
+        <tr><td colspan="6" class="empty-state">Loading distances...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Pairwise Heatmap Matrix -->
+<div class="card mt-3">
+  <div class="card-header">
+    <div>
+      <div class="card-title">Pairwise Distance Matrix (km)</div>
+      <div class="card-subtitle">Full N×N matrix across validated locations (up to 20 nodes displayed)</div>
+    </div>
+    <span class="badge badge-neutral">Heatmap View</span>
+  </div>
+  <div class="table-wrap" style="padding: 12px;" id="matrixWrap">
+    <div class="empty-state">Loading matrix...</div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let currentPairs = [];
+  let activeUnit = "km";
+  let matrixData = { labels: [], values: [] };
+
+  document.getElementById("calcMode").addEventListener("change", (e) => {
+    document.getElementById("refSelectWrap").style.opacity = e.target.value === "reference" ? "1" : "0.45";
+    document.getElementById("refSelect").disabled = e.target.value !== "reference";
+  });
+
+  document.querySelectorAll("#unitTabs .tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#unitTabs .tab-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeUnit = btn.dataset.unit;
+      renderDistanceTable();
+    });
+  });
+
+  document.getElementById("distSearch").addEventListener("input", renderDistanceTable);
+
+  function renderStats(pairs) {
+    const count = pairs.length;
+    const vals = pairs.map(p => Number(p.distance_km || 0));
+    const min = count ? Math.min(...vals) : 0;
+    const max = count ? Math.max(...vals) : 0;
+    const avg = count ? vals.reduce((a, b) => a + b, 0) / count : 0;
+    const exceed = pairs.filter(p => p.exceeds_threshold).length;
+    document.getElementById("stCount").textContent = count;
+    document.getElementById("stMin").textContent = fmtNum(min, 1);
+    document.getElementById("stMax").textContent = fmtNum(max, 1);
+    document.getElementById("stAvg").textContent = fmtNum(avg, 1);
+    document.getElementById("stExceed").textContent = `${exceed} exceeding threshold`;
+  }
+
+  function renderDistanceTable() {
+    const q = document.getElementById("distSearch").value.trim().toLowerCase();
+    const filtered = currentPairs.filter(p =>
+      !q ||
+      (p.from_name || "").toLowerCase().includes(q) ||
+      (p.to_name || "").toLowerCase().includes(q) ||
+      (p.from_id || "").toLowerCase().includes(q) ||
+      (p.to_id || "").toLowerCase().includes(q)
+    );
+
+    const tbody = document.getElementById("distTableBody");
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-state">No distances match. Click "Compute &amp; Save" above.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filtered.slice(0, 150).map(p => {
+      const val = activeUnit === "mi" ? `${fmtNum(p.distance_miles)} mi` : activeUnit === "nm" ? `${fmtNum(p.distance_nm)} nm` : `${fmtNum(p.distance_km)} km`;
+      return `
+        <tr>
+          <td>
+            <div style="font-weight: 600;">${escapeHtml(p.from_name)}</div>
+            <div class="mono" style="font-size: 11px; color: var(--text-muted);">${escapeHtml(p.from_id)}</div>
+          </td>
+          <td>
+            <div style="font-weight: 600;">${escapeHtml(p.to_name)}</div>
+            <div class="mono" style="font-size: 11px; color: var(--text-muted);">${escapeHtml(p.to_id)}</div>
+          </td>
+          <td class="mono" style="font-weight: 700; color: var(--primary);">${val}</td>
+          <td><span class="badge badge-info">${escapeHtml(p.compass_direction)} · ${p.bearing_deg}°</span></td>
+          <td class="mono" style="font-size: 12px;">${fmtNum(p.midpoint_lat, 3)}°, ${fmtNum(p.midpoint_lng, 3)}°</td>
+          <td>
+            ${p.exceeds_threshold
+              ? `<span class="badge badge-warn">Threshold &gt; Limit</span>`
+              : `<span class="badge badge-valid">Normal</span>`}
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function renderMatrix(matrix) {
+    const wrap = document.getElementById("matrixWrap");
+    if (!matrix || !matrix.labels || matrix.labels.length < 2) {
+      wrap.innerHTML = `<div class="empty-state">Add at least 2 valid locations to generate a pairwise matrix.</div>`;
+      return;
+    }
+    const maxVal = Math.max(...matrix.values.flat(), 1);
+    const headerCells = matrix.labels.map(l => `<th title="${escapeHtml(l.name)}" class="mono">${escapeHtml(l.id)}</th>`).join("");
+    const rows = matrix.values.map((row, i) => {
+      const cells = row.map((v, j) => {
+        if (i === j) return `<td class="mono" style="text-align: center; background: rgba(255,255,255,0.03); color: #64748b;">—</td>`;
+        const ratio = Math.min(1, v / maxVal);
+        // Subtle atmospheric slate-blue -> warm solar sand gradient
+        const bgCol = ratio < 0.6
+          ? `rgba(147, 197, 253, ${(0.08 + ratio * 0.48).toFixed(2)})`
+          : `rgba(229, 184, 122, ${(0.24 + (ratio - 0.6) * 0.95).toFixed(2)})`;
+        const textColor = ratio > 0.72 ? "#140e06" : "#f1f5f9";
+        return `<td class="mono" title="${escapeHtml(matrix.labels[i].name)} ↔ ${escapeHtml(matrix.labels[j].name)}: ${fmtNum(v)} km" style="text-align: right; background: ${bgCol}; color: ${textColor}; font-size: 11.5px; font-weight: 500; white-space: nowrap; border: 1px solid rgba(5,8,13,0.45);">${fmtNum(v, 0)}</td>`;
+      }).join("");
+      return `<tr><th class="mono" title="${escapeHtml(matrix.labels[i].name)}" style="background: var(--surface-alt); white-space: nowrap;">${escapeHtml(matrix.labels[i].id)}</th>${cells}</tr>`;
+    }).join("");
+
+    wrap.innerHTML = `<table><thead><tr><th>From \\ To</th>${headerCells}</tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  async function loadInitial() {
+    try {
+      const { data } = await fetchJson("/api/distances");
+      const refSel = document.getElementById("refSelect");
+      const locs = data.locations || [];
+      refSel.innerHTML = locs.length
+        ? locs.map(l => `<option value="${escapeHtml(l.location_id)}">${escapeHtml(l.location_id)} — ${escapeHtml(l.name)}</option>`).join("")
+        : `<option value="">No valid locations</option>`;
+
+      currentPairs = data.distances || [];
+      matrixData = data.matrix || {};
+      renderStats(currentPairs);
+      renderDistanceTable();
+      renderMatrix(matrixData);
+    } catch (err) {
+      showToast("Failed to load distances: " + err.message, "error");
+    }
+  }
+
+  document.getElementById("computeBtn").addEventListener("click", async () => {
+    const btn = document.getElementById("computeBtn");
+    btn.disabled = true;
+    btn.textContent = "Computing...";
+    try {
+      const payload = {
+        mode: document.getElementById("calcMode").value,
+        reference_id: document.getElementById("refSelect").value,
+        threshold_km: document.getElementById("thresholdKm").value,
+        save: document.getElementById("saveToggle").checked,
+        notify_threshold: document.getElementById("snsThresholdToggle").checked,
+      };
+      const { ok, data } = await fetchJson("/api/distances/compute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!ok) {
+        showToast(data.message || "Could not compute distances.", "error");
+        return;
+      }
+      currentPairs = data.pairs || [];
+      matrixData = data.matrix || {};
+      renderStats(currentPairs);
+      renderDistanceTable();
+      renderMatrix(matrixData);
+
+      const banner = document.getElementById("snsAlertBanner");
+      if (data.sns_alert) {
+        banner.style.display = "block";
+        banner.className = "alert alert-warn mt-2";
+        banner.innerHTML = `<div><strong>SNS Threshold Alert Triggered (${escapeHtml(data.sns_alert.mode)}):</strong> ${escapeHtml(data.sns_alert.message)}</div>`;
+      } else {
+        banner.style.display = "none";
+      }
+
+      showToast(`Computed ${currentPairs.length} ${payload.mode} distance(s) (${data.storage}).`);
+      refreshSidebarStatus();
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Compute & Save";
+    }
+  });
+
+  window.onSampleReloaded = loadInitial;
+  loadInitial();
+</script>
+{% endblock %}

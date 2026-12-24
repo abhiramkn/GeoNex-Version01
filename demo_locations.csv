@@ -1,0 +1,11 @@
+location_id,name,latitude,longitude,category,notes
+DEMO-01,"Charminar, Hyderabad",17.3616,78.4747,Landmark,"Valid southern hub"
+DEMO-02,"India Gate, New Delhi",28.6129,77.2295,Landmark,"Valid northern hub"
+DEMO-03,"Gateway of India, Mumbai",18.9220,72.8347,Coastal,"Valid western coast point"
+DEMO-04,"Vidhana Soudha, Bengaluru",12.9796,77.5907,Civic,"Valid tech corridor node"
+DEMO-05,"Howrah Bridge, Kolkata",22.5851,88.3468,Transit,"Valid eastern river bridge"
+DEMO-06,"Null Island Buoy",0.0,0.0,Sensor,"Valid but shows yellow warning"
+ERR-01,"Latitude Too High",125.50,78.47,Test,"Rejected: latitude must be -90 to 90"
+ERR-02,"Longitude Too Low",17.36,-210.25,Test,"Rejected: longitude must be -180 to 180"
+ERR-03,"Text Instead of Number",17.36N,abc,Test,"Rejected: non-numeric coordinate"
+ERR-04,"Missing Longitude",18.92,,Test,"Rejected: blank longitude field"

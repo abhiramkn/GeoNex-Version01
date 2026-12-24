@@ -1,0 +1,399 @@
+<!-- Realistic Earth & Space Backdrop + Unique Pixel Pointer (No Position Readout) -->
+<div class="earth-bg-stage" aria-hidden="true">
+  <div class="earth-bg-photo" id="earthBgPhoto"></div>
+  <canvas id="earthAmbientCanvas"></canvas>
+  <div class="earth-bg-scrim"></div>
+</div>
+
+<!-- Unique Precision Pixel Pointer (no coordinates/position text) -->
+<div id="pixelCursor" class="px-cursor" aria-hidden="true">
+  <!-- Crisp retro-orbital pixel arrow + diamond target accent -->
+  <svg class="px-svg" viewBox="0 0 24 24" width="28" height="28" shape-rendering="crispEdges">
+    <!-- Subtle outer shadow frame for visibility on both dark & bright backgrounds -->
+    <path class="px-shadow" d="M2 2h2v2h2v2h2v2h2v2h2v2h2v2h-6v2h2v2h2v2h-3v-2h-2v-2h-2v-2H8v2H6v2H4v-2H2V2z" transform="translate(1,1)" fill="rgba(0,0,0,0.45)"/>
+    <!-- Crisp bordered pixel arrow body -->
+    <path class="px-border" d="M2 2h2v2h2v2h2v2h2v2h2v2h2v2h-6v2h2v2h2v2h-3v-2h-2v-2h-2v-2H8v2H6v2H4v-2H2V2z" fill="#0b1120"/>
+    <!-- Inner bright pixel fill -->
+    <path class="px-fill" d="M4 5h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1H9v1h1v2h1v2h1v1h-1v-1h-1v-2H9v-2H8v-1H7v1H6v2H5v1H4V5z" fill="#f8fafc"/>
+    <!-- Unique glowing pixel notch at the tip & tail -->
+    <rect class="px-accent" x="2" y="2" width="2" height="2" fill="#e5b87a"/>
+    <rect class="px-accent" x="15" y="13" width="2" height="2" fill="#93c5fd"/>
+    <rect class="px-accent-sub" x="18" y="3" width="2" height="2" fill="#e5b87a"/>
+    <rect class="px-accent-sub" x="20" y="5" width="2" height="2" fill="#93c5fd"/>
+  </svg>
+  <!-- Crisp pixel click burst squares -->
+  <span class="px-spark s1"></span>
+  <span class="px-spark s2"></span>
+  <span class="px-spark s3"></span>
+  <span class="px-spark s4"></span>
+</div>
+
+<!-- Minimal Pointer Toggle Pill -->
+<button type="button" id="hudToggleBtn" class="px-toggle" title="Toggle pixel pointer">
+  <span class="px-toggle-dot"></span>
+  <span id="hudToggleLabel">Pointer On</span>
+</button>
+
+<style>
+  /* Full-bleed photorealistic Earth backdrop — razor-sharp native clarity */
+  .earth-bg-stage {
+    position: fixed;
+    inset: 0;
+    z-index: -3;
+    overflow: hidden;
+    background: #020408;
+    pointer-events: none;
+    transition: background 0.35s ease;
+  }
+  .earth-bg-photo {
+    position: absolute;
+    inset: -5% -7%;
+    background-image: url("/login-bg.jpg");
+    background-size: cover;
+    background-position: center center;
+    background-repeat: no-repeat;
+    image-rendering: high-quality;
+    transform: translate3d(0, 0, 0) scale(1.0);
+    animation: earthGentleDrift 44s ease-in-out infinite alternate;
+    will-change: transform;
+    backface-visibility: hidden;
+    filter: contrast(1.06) brightness(1.02) saturate(1.08);
+    transition: filter 0.35s ease, opacity 0.35s ease;
+  }
+  @keyframes earthGentleDrift {
+    0%   { transform: translate3d(-1.4%, 0.4%, 0) scale(1.0); }
+    100% { transform: translate3d(1.4%, -0.6%, 0) scale(1.04); }
+  }
+
+  /* Smooth ISS-style orbital glide on Login & Dashboard */
+  body.earth-moving .earth-bg-photo {
+    inset: -6% -8%;
+    animation: earthOrbitalGlide 30s ease-in-out infinite alternate;
+  }
+  @keyframes earthOrbitalGlide {
+    0%   { transform: translate3d(-3.8%, 1.2%, 0) scale(1.0) rotate(-0.8deg); }
+    50%  { transform: translate3d(0%, -1.0%, 0) scale(1.045) rotate(0.15deg); }
+    100% { transform: translate3d(3.8%, 1.0%, 0) scale(1.015) rotate(0.8deg); }
+  }
+
+  /* Subtle airglow glint gliding along the upper atmospheric limb */
+  .earth-bg-stage::after {
+    content: "";
+    position: absolute;
+    inset: -12%;
+    background: radial-gradient(ellipse at 32% 36%, rgba(186, 230, 253, 0.08), rgba(229, 184, 122, 0.05) 30%, transparent 56%);
+    opacity: 0;
+    pointer-events: none;
+  }
+  body.earth-moving .earth-bg-stage::after {
+    opacity: 1;
+    animation: solarHorizonSweep 26s ease-in-out infinite alternate;
+  }
+  @keyframes solarHorizonSweep {
+    0%   { transform: translate3d(-12%, 4%, 0); opacity: 0.45; }
+    100% { transform: translate3d(14%, -2%, 0); opacity: 0.85; }
+  }
+
+  #earthAmbientCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .earth-bg-scrim {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse at 50% 52%, transparent 0%, rgba(2, 4, 8, 0.22) 72%, rgba(2, 4, 8, 0.56) 100%),
+      linear-gradient(180deg, rgba(2, 4, 8, 0.24) 0%, transparent 38%, rgba(2, 4, 8, 0.36) 100%);
+    pointer-events: none;
+    transition: background 0.35s ease;
+  }
+  body.earth-moving .earth-bg-scrim {
+    background:
+      radial-gradient(ellipse at 50% 52%, transparent 0%, rgba(2, 4, 8, 0.14) 76%, rgba(2, 4, 8, 0.44) 100%),
+      linear-gradient(180deg, rgba(2, 4, 8, 0.16) 0%, transparent 42%, rgba(2, 4, 8, 0.26) 100%);
+  }
+
+  /* Bright / Light Theme Atmosphere Scrim */
+  html[data-theme="light"] .earth-bg-stage { background: #e8f0f8; }
+  html[data-theme="light"] .earth-bg-photo {
+    filter: brightness(1.06) contrast(0.92) saturate(0.92);
+    opacity: 0.52;
+  }
+  html[data-theme="light"] .earth-bg-scrim {
+    background:
+      radial-gradient(ellipse at 50% 42%, rgba(241, 246, 252, 0.46) 0%, rgba(226, 236, 248, 0.68) 70%, rgba(214, 227, 242, 0.86) 100%);
+  }
+  html[data-theme="light"] #earthAmbientCanvas { opacity: 0.14; }
+
+  /* Unique Crisp Pixel Pointer (no position readout) */
+  @media (hover: hover) and (pointer: fine) {
+    body.px-cursor-active,
+    body.px-cursor-active a,
+    body.px-cursor-active button,
+    body.px-cursor-active select,
+    body.px-cursor-active label,
+    body.px-cursor-active .tab-btn,
+    body.px-cursor-active .gmap-chip,
+    body.px-cursor-active .gmap-saved-row,
+    body.px-cursor-active .layer-option {
+      cursor: none !important;
+    }
+    body.px-cursor-active input[type="text"],
+    body.px-cursor-active input[type="email"],
+    body.px-cursor-active input[type="password"],
+    body.px-cursor-active input[type="number"],
+    body.px-cursor-active textarea {
+      cursor: text !important;
+    }
+  }
+
+  .px-cursor {
+    position: fixed;
+    top: 0; left: 0;
+    width: 28px;
+    height: 28px;
+    margin-left: -2px;
+    margin-top: -2px;
+    pointer-events: none;
+    z-index: 10000;
+    opacity: 0;
+    transition: opacity 0.18s ease;
+    display: none;
+    will-change: transform;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    body.px-cursor-active .px-cursor { display: block; }
+  }
+  .px-cursor.visible { opacity: 1; }
+
+  .px-svg {
+    display: block;
+    transition: transform 0.14s steps(2, end);
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.35));
+  }
+  .px-accent-sub {
+    opacity: 0;
+    transition: opacity 0.12s steps(2, end);
+    animation: pxBlink 1.8s steps(2, end) infinite;
+  }
+  @keyframes pxBlink {
+    0%, 60% { opacity: 0.9; }
+    61%, 100% { opacity: 0.15; }
+  }
+  .px-cursor.hover .px-svg {
+    transform: scale(1.16) rotate(-6deg);
+  }
+  .px-cursor.hover .px-fill { fill: #fde68a; }
+  .px-cursor.hover .px-accent { fill: #2563eb; }
+  .px-cursor.hover .px-accent-sub { opacity: 1; animation: none; }
+  .px-cursor.clicking .px-svg { transform: scale(0.9); }
+
+  /* Bright theme pointer contrast swap */
+  html[data-theme="light"] .px-border { fill: #0f172a; }
+  html[data-theme="light"] .px-fill { fill: #ffffff; }
+  html[data-theme="light"] .px-cursor.hover .px-fill { fill: #dbeafe; }
+  html[data-theme="light"] .px-cursor.hover .px-accent { fill: #d97706; }
+
+  /* Tiny crisp pixel sparks on click */
+  .px-spark {
+    position: absolute;
+    width: 4px;
+    height: 4px;
+    background: #e5b87a;
+    top: 2px;
+    left: 2px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .px-spark.s2 { background: #93c5fd; }
+  .px-spark.s4 { background: #ffffff; }
+  .px-cursor.burst .px-spark.s1 { animation: pxBurst1 0.32s steps(5, end) forwards; }
+  .px-cursor.burst .px-spark.s2 { animation: pxBurst2 0.32s steps(5, end) forwards; }
+  .px-cursor.burst .px-spark.s3 { animation: pxBurst3 0.32s steps(5, end) forwards; }
+  .px-cursor.burst .px-spark.s4 { animation: pxBurst4 0.32s steps(5, end) forwards; }
+  @keyframes pxBurst1 { from { opacity: 1; transform: translate(0, 0); } to { opacity: 0; transform: translate(-14px, -12px); } }
+  @keyframes pxBurst2 { from { opacity: 1; transform: translate(0, 0); } to { opacity: 0; transform: translate(16px, -10px); } }
+  @keyframes pxBurst3 { from { opacity: 1; transform: translate(0, 0); } to { opacity: 0; transform: translate(-12px, 14px); } }
+  @keyframes pxBurst4 { from { opacity: 1; transform: translate(0, 0); } to { opacity: 0; transform: translate(14px, 14px); } }
+
+  /* Minimal Toggle Pill */
+  .px-toggle {
+    position: fixed;
+    right: 16px;
+    bottom: 14px;
+    z-index: 9950;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.16));
+    background: var(--surface-elevated, rgba(8, 12, 18, 0.72));
+    color: var(--text-secondary, #cbd5e1);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+    backdrop-filter: blur(10px);
+    cursor: pointer;
+    transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+  }
+  .px-toggle:hover { border-color: var(--accent, #e5b87a); color: var(--text, #f8fafc); }
+  .px-toggle-dot {
+    width: 6px; height: 6px;
+    border-radius: 1px;
+    background: #93c5fd;
+  }
+  .px-toggle.off .px-toggle-dot { background: #64748b; }
+  .px-toggle.off { color: #64748b; }
+</style>
+
+<script>
+(function() {
+  const isTouch = window.matchMedia("(hover: none), (pointer: coarse)").matches;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+
+  // Global Theme Helper (shared by Login & App pages)
+  window.applyGeonexTheme = function(theme) {
+    const t = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", t);
+    localStorage.setItem("geonex_theme", t);
+    document.querySelectorAll("[data-theme-toggle]").forEach(btn => {
+      const icon = btn.querySelector(".theme-icon");
+      const label = btn.querySelector(".theme-label");
+      if (icon) icon.textContent = t === "light" ? "🌙" : "☀️";
+      if (label) label.textContent = t === "light" ? "Dark" : "Light";
+      btn.setAttribute("aria-label", t === "light" ? "Switch to dark theme" : "Switch to bright theme");
+    });
+  };
+
+  // Wire any theme toggle button on the page
+  function bindThemeButtons() {
+    window.applyGeonexTheme(localStorage.getItem("geonex_theme") || "dark");
+    document.querySelectorAll("[data-theme-toggle]").forEach(btn => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", () => {
+        const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+        window.applyGeonexTheme(next);
+      });
+    });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindThemeButtons);
+  } else {
+    bindThemeButtons();
+  }
+
+  // Unique Pixel Pointer (no position readout)
+  const cursorEl = document.getElementById("pixelCursor");
+  const toggleBtn = document.getElementById("hudToggleBtn");
+  const toggleLabel = document.getElementById("hudToggleLabel");
+
+  let enabled = localStorage.getItem("geonex_hud_cursor") !== "off";
+  function applyState() {
+    if (!isTouch && enabled) {
+      document.body.classList.add("px-cursor-active");
+      toggleBtn?.classList.remove("off");
+      if (toggleLabel) toggleLabel.textContent = "Pointer On";
+    } else {
+      document.body.classList.remove("px-cursor-active");
+      toggleBtn?.classList.add("off");
+      if (toggleLabel) toggleLabel.textContent = "Pointer Off";
+    }
+  }
+  applyState();
+  toggleBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    enabled = !enabled;
+    localStorage.setItem("geonex_hud_cursor", enabled ? "on" : "off");
+    applyState();
+  });
+
+  const hoverSel = 'a, button, select, label, .btn, .nav-link, .tab-btn, .stat-card, .gmap-chip, .gmap-saved-row, .gmap-fab-btn, .gmap-fab-round, .gmap-layers-btn, .layer-option';
+
+  if (!isTouch) {
+    window.addEventListener("mousemove", (e) => {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      if (cursorEl) {
+        cursorEl.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+        cursorEl.classList.add("visible");
+        const isHover = !!(e.target && e.target.closest && e.target.closest(hoverSel));
+        cursorEl.classList.toggle("hover", isHover);
+      }
+    }, { passive: true });
+
+    window.addEventListener("mousedown", () => {
+      if (!cursorEl) return;
+      cursorEl.classList.add("clicking");
+      if (!reduced && enabled) {
+        cursorEl.classList.remove("burst");
+        void cursorEl.offsetWidth;
+        cursorEl.classList.add("burst");
+      }
+    }, { passive: true });
+
+    window.addEventListener("mouseup", () => cursorEl?.classList.remove("clicking"), { passive: true });
+    document.addEventListener("mouseleave", () => cursorEl?.classList.remove("visible"));
+  }
+
+  // Subtle Drifting & Twinkling Background Stars
+  const ambCanvas = document.getElementById("earthAmbientCanvas");
+  const ambCtx = ambCanvas?.getContext("2d");
+  let W = window.innerWidth, H = window.innerHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    if (ambCanvas) {
+      ambCanvas.width = W * dpr;
+      ambCanvas.height = H * dpr;
+      ambCtx?.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  }
+  resize();
+  window.addEventListener("resize", resize);
+
+  const stars = Array.from({ length: reduced ? 24 : 72 }, () => ({
+    x: Math.random(),
+    y: Math.random() * 0.62,
+    r: 0.45 + Math.random() * 1.05,
+    phase: Math.random() * Math.PI * 2,
+    speed: 0.35 + Math.random() * 0.95,
+    drift: 0.004 + Math.random() * 0.010,
+  }));
+
+  let t0 = performance.now();
+  const isMovingPage = document.body.classList.contains("earth-moving");
+  function frame(now) {
+    const dt = Math.min(0.05, (now - t0) / 1000);
+    t0 = now;
+    const sec = now * 0.001;
+
+    if (ambCanvas && !reduced) {
+      const px = ((pointer.x / Math.max(W, 1)) - 0.5) * -10;
+      const py = ((pointer.y / Math.max(H, 1)) - 0.5) * -8;
+      ambCanvas.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+    }
+
+    if (ambCtx) {
+      ambCtx.clearRect(0, 0, W, H);
+      const driftMult = isMovingPage && !reduced ? 1.0 : 0.25;
+      for (const s of stars) {
+        s.x = (s.x + s.drift * dt * driftMult) % 1;
+        const a = 0.22 + 0.58 * (0.5 + 0.5 * Math.sin(sec * s.speed + s.phase));
+        ambCtx.fillStyle = `rgba(241, 245, 249, ${a.toFixed(3)})`;
+        ambCtx.beginPath();
+        ambCtx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
+        ambCtx.fill();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
